@@ -1,0 +1,15 @@
+[Unit]
+Description=AURA APIS terminal daemon
+
+[Service]
+Type=exec
+ExecStart=%h/.local/libexec/aura-apis/aura-core
+WorkingDirectory=%h
+Environment=AURA_APIS_RUNTIME=%t/aura-apis
+# Holders own live shells and must survive a daemon restart.
+KillMode=process
+Restart=on-failure
+RestartSec=1s
+
+[Install]
+WantedBy=default.target

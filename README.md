@@ -1,0 +1,136 @@
+# AURA APIS
+
+AURA APIS is a Rust desktop terminal workspace under development. The current
+workspace includes a native desktop terminal, a Unix PTY holder, a daemon and a scripting CLI.
+
+| Crate | Role |
+|---|---|
+| aura-holder | Owns one PTY and its child process. Queues input and retains a bounded binary ring of output. |
+| aura-core | Owns local JSON-RPC, tile metadata and incremental agent status. |
+| aura-cli | Provides the `apis` scripting binary. |
+| aura-theme | Reserved for declarative manifests, style resolution and the registry client. |
+| aura-app | Native GPU desktop client with a local shell per pane. |
+
+## Run locally
+
+Use Rust 1.89 or newer on Unix. Build all workspace packages to place the daemon
+and holder binaries together. The default runtime directory is
+`$XDG_RUNTIME_DIR/aura-apis`. Where `XDG_RUNTIME_DIR` is unavailable, use
+`AURA_APIS_RUNTIME` with an absolute, private directory and a short path.
+
+```sh
+cargo build --workspace
+target/debug/aura-core
+```
+
+From a second terminal in the project directory:
+
+```sh
+target/debug/apis --skill
+target/debug/apis tile create "$PWD" default shell
+target/debug/apis tile list
+target/debug/apis run TILE 'printf "hello\n"'
+target/debug/apis read TILE
+```
+
+Replace `TILE` with the ID returned by `tile create`. Start the daemon again in
+the same runtime directory to reconnect to holders. Keep that directory while
+holders are running. The retention window is 2 MiB per tile. Each read returns
+up to 64 KiB and emits the byte offsets on stderr for incremental readers.
+
+Run `cargo test --workspace` for framing, credit bounds and incremental OSC
+parsing. Run `cargo test -p aura-cli --test restart -- --ignored` to exercise
+a daemon crash and reattachment on a host that permits Unix-domain socket
+binding.
+
+## Remaining phases
+
+Phase 1 still needs Windows named pipes, multiplexed subscriptions, layout
+operations and Git worktree and agent relationship integration. Desktop attachment to the daemon, SSH, per-tile theme persistence, full Theme Studio and Marketplace are pending.
+
+## Arch Linux and AURA ADOS
+
+The Linux daemon can run as a systemd user service. Build the workspace, then
+install the three binaries together in a dedicated directory. This keeps the
+AURA APIS CLI separate from any existing `apis` on your PATH.
+
+```sh
+cargo build --release --workspace
+install -Dm755 target/release/aura-core ~/.local/libexec/aura-apis/aura-core
+install -Dm755 target/release/aura-holder ~/.local/libexec/aura-apis/aura-holder
+install -Dm755 target/release/apis ~/.local/libexec/aura-apis/apis
+install -Dm644 packaging/systemd/aura-apis.service ~/.config/systemd/user/aura-apis.service
+systemctl --user daemon-reload
+systemctl --user enable --now aura-apis.service
+~/.local/libexec/aura-apis/apis ping
+```
+
+The service restarts the daemon independently of the holders. Its default
+runtime directory lives under the Linux user session and is intended for
+reattachment within that session. Holder survival across logout or reboot is
+outside this setup.
+
+
+## Desktop terminal
+
+Aura Signature is the default logo-inspired palette. The left rail follows the
+focused pane’s palette, and tabs with a chosen label color retain that color.
+
+Run `cargo run -p aura-app` from the workspace on Arch Linux. On Windows x64,
+open `AURA-APIS.exe` to start local Command Prompt panes using ConPTY. Click a
+pane to type commands, or right-click it to split, zoom, rename, copy output,
+customize, or close it. Each pane starts its own shell and defaults to JetBrains Mono. A shell that has exited
+can be restarted from the pane menu.
+
+The left rail supports tab selection, resizing, and compact mode. Agents that
+emit OSC 7501 show their status in the workspace and the attention drawer.
+Theme Studio edits the selected pane’s colors, fonts, and background image.
+
+Desktop shells are currently owned by the desktop process and end when the
+window closes. Daemon-managed shells created through `apis` support separate
+reattachment.
+
+In the pane menu, **Theme** applies one of ten palettes. **Theme + label
+combo** also applies a matching title color. **Rename pane** and **Pane label
+color** open the title editor with a color picker and color presets. Label text
+automatically uses black or white for contrast.
+
+Use **File → Workspace wallpaper** to choose a local PNG, JPEG or WebP image
+for the full workspace behind the panes. **Customize tile** offers a separate
+image for an individual pane. Both support opacity and removal. The **Edit**
+and **View** menus provide pane actions and workspace display controls.
+
+
+### Clipboard and keybindings
+
+Drag across terminal text to select and copy it to the system clipboard.
+Middle-click a pane to paste into it, or press Ctrl+V in the active pane.
+Ctrl+Shift+C copies the current selection and Ctrl+C interrupts the shell.
+Use the mouse wheel over a terminal or Shift+PageUp and Shift+PageDown to
+scroll through shell history. Full-screen terminal programs receive wheel input.
+
+The app creates `$XDG_CONFIG_HOME/aura-apis/keybindings.toml` on Linux
+(`~/.config/aura-apis/keybindings.toml` by default), or
+`%APPDATA%\aura-apis\keybindings.toml` on Windows. Set
+`AURA_APIS_KEYBINDINGS` to use a different file. Open **Edit → Keybindings**
+to see the file path, and use **Edit → Reload keybindings** after editing.
+Set a value to an empty string to disable it.
+
+```toml
+[terminal]
+new_tile = "Ctrl+Shift+N"
+new_tab = "Ctrl+Shift+T"
+copy = "Ctrl+Shift+C"
+paste = "Ctrl+V"
+split_right = "Ctrl+Shift+Right"
+split_down = "Ctrl+Shift+Down"
+zoom = "Ctrl+Shift+Z"
+rename = "Ctrl+Shift+R"
+close = "Ctrl+Shift+W"
+```
+
+## License
+
+AURA APIS is available under the [MIT License](LICENSE). The bundled
+[JetBrains Mono font](crates/aura-app/assets/JetBrainsMono-Regular.ttf) is
+distributed under the [SIL Open Font License](crates/aura-app/assets/JetBrainsMono-OFL.txt).

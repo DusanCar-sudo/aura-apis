@@ -1,0 +1,21 @@
+[package]
+name = "aura-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eframe = { version = "0.29.1", default-features = false, features = ["default_fonts", "wgpu", "wayland", "x11"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+rfd = { version = "0.15.4", default-features = false, features = ["xdg-portal", "tokio"] }
+portable-pty.workspace = true
+aura-core = { path = "../aura-core" }
+vt100 = "0.16"
+serde.workspace = true
+toml.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tokio = { version = "1", features = ["rt", "net", "time"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu = { version = "22.1", default-features = false, features = ["dx12"] }

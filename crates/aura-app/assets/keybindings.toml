@@ -1,0 +1,11 @@
+# Set any binding to "" to disable it. Change these, then use Edit > Reload keybindings.
+[terminal]
+new_tile = "Ctrl+Shift+N"
+new_tab = "Ctrl+Shift+T"
+copy = "Ctrl+Shift+C"
+paste = "Ctrl+V"
+split_right = "Ctrl+Shift+Right"
+split_down = "Ctrl+Shift+Down"
+zoom = "Ctrl+Shift+Z"
+rename = "Ctrl+Shift+R"
+close = "Ctrl+Shift+W"

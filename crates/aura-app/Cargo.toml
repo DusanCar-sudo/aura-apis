@@ -13,6 +13,8 @@ aura-core = { path = "../aura-core" }
 vt100 = "0.16"
 serde.workspace = true
 toml.workspace = true
+serde_json.workspace = true
+ureq = { version = "2", features = ["json"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 tokio = { version = "1", features = ["rt", "net", "time"] }

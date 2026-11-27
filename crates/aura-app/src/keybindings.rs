@@ -139,15 +139,21 @@ impl Keybindings {
         if let Some(path) = std::env::var_os("AURA_APIS_KEYBINDINGS") {
             return Some(path.into());
         }
-        #[cfg(windows)]
-        let dir = std::env::var_os("APPDATA").map(PathBuf::from);
-        #[cfg(not(windows))]
-        let dir = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
-        dir.map(|dir| dir.join("aura-apis").join("keybindings.toml"))
+        config_dir().map(|dir| dir.join("keybindings.toml"))
     }
+}
 
+pub fn config_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let dir = std::env::var_os("APPDATA").map(PathBuf::from);
+    #[cfg(not(windows))]
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
+    dir.map(|dir| dir.join("aura-apis"))
+}
+
+impl Keybindings {
     pub fn load() -> Result<Self, String> {
         let Some(path) = Self::path() else {
             return Ok(Self::default());

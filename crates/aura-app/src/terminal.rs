@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::sync::{mpsc, Arc, Mutex};
 
@@ -48,6 +49,7 @@ struct Screen {
     parser: vt100::Parser<TerminalReplies>,
     agent: AgentParser,
     exited: bool,
+    last_output: std::time::Instant,
 }
 
 type CellPoint = (u16, u16);
@@ -65,6 +67,89 @@ impl Selection {
     }
 }
 
+/// Wraps a path so the shell reads it as one argument even when it has spaces or quotes.
+pub fn quote_path(path: &str) -> String {
+    format!("'{}'", path.replace('\'', "'\\''"))
+}
+
+#[cfg(target_os = "linux")]
+const AGENT_PROGRAMS: [&str; 15] = [
+    "aura",
+    "claude",
+    "codex",
+    "gemini",
+    "opencode",
+    "aider",
+    "goose",
+    "qwen",
+    "iflow",
+    "copilot",
+    "cursor-agent",
+    "droid",
+    "kiro",
+    "crush",
+    "amp",
+];
+
+/// Name of the first known agent program running anywhere below `pid`, if there is one.
+#[cfg(target_os = "linux")]
+fn agent_program(pid: u32) -> Option<String> {
+    fn children(pid: u32) -> Vec<u32> {
+        let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+            return Vec::new();
+        };
+        tasks
+            .flatten()
+            .filter_map(|task| std::fs::read_to_string(task.path().join("children")).ok())
+            .flat_map(|text| {
+                text.split_whitespace()
+                    .filter_map(|id| id.parse().ok())
+                    .collect::<Vec<u32>>()
+            })
+            .collect()
+    }
+    fn names(pid: u32) -> Vec<String> {
+        let mut names = Vec::new();
+        if let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe")) {
+            names.push(exe.to_string_lossy().into_owned());
+        }
+        if let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) {
+            names.extend(
+                cmdline
+                    .split(|byte| *byte == 0)
+                    .take(3)
+                    .filter_map(|arg| std::str::from_utf8(arg).ok())
+                    .map(str::to_owned),
+            );
+        }
+        names
+    }
+    let (mut level, mut seen) = (vec![pid], HashSet::new());
+    for _ in 0..6 {
+        let mut next = Vec::new();
+        for parent in &level {
+            for child in children(*parent) {
+                if !seen.insert(child) {
+                    continue;
+                }
+                for name in names(child) {
+                    let name = name.rsplit('/').next().unwrap_or(&name);
+                    let name = name.trim_end_matches(".exe");
+                    if AGENT_PROGRAMS.contains(&name) {
+                        return Some(name.to_owned());
+                    }
+                }
+                next.push(child);
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        level = next;
+    }
+    None
+}
+
 pub struct Terminal {
     master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
@@ -73,6 +158,10 @@ pub struct Terminal {
     size: PtySize,
     selection: Selection,
     scroll_remainder: f32,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pid: Option<u32>,
+    agent: Option<String>,
+    agent_checked: Option<std::time::Instant>,
 }
 
 impl Terminal {
@@ -97,6 +186,7 @@ impl Terminal {
             ),
             agent: AgentParser::default(),
             exited: false,
+            last_output: std::time::Instant::now(),
         }));
         let (input, pending) = mpsc::sync_channel::<Vec<u8>>(64);
         std::thread::spawn(move || {
@@ -118,6 +208,7 @@ impl Terminal {
                         let mut screen = output.lock().unwrap();
                         screen.parser.process(&buffer[..count]);
                         screen.agent.feed(&buffer[..count]);
+                        screen.last_output = std::time::Instant::now();
                         let replies = std::mem::take(&mut screen.parser.callbacks_mut().pending);
                         drop(screen);
                         if !replies.is_empty() {
@@ -141,6 +232,7 @@ impl Terminal {
             .map_err(|error| error.to_string())?;
         drop(pair.slave);
         let killer = child.clone_killer();
+        let pid = child.process_id();
         let child_state = Arc::clone(&screen);
         let repaint = ctx.clone();
         std::thread::spawn(move || {
@@ -156,7 +248,29 @@ impl Terminal {
             size,
             selection: Selection::default(),
             scroll_remainder: 0.0,
+            pid,
+            agent: None,
+            agent_checked: None,
         })
+    }
+
+    /// Agent program running in this pane, rescanned at most once a second.
+    pub fn agent(&mut self) -> Option<&str> {
+        if self
+            .agent_checked
+            .is_none_or(|checked| checked.elapsed() >= std::time::Duration::from_secs(1))
+        {
+            self.agent_checked = Some(std::time::Instant::now());
+            #[cfg(target_os = "linux")]
+            {
+                self.agent = self.pid.and_then(agent_program);
+            }
+        }
+        self.agent.as_deref()
+    }
+
+    pub fn idle_for(&self) -> std::time::Duration {
+        self.screen.lock().unwrap().last_output.elapsed()
     }
 
     pub fn status(&self) -> Status {
@@ -285,12 +399,14 @@ impl Terminal {
                             continue;
                         }
                     }
-                    if let Some(sequence) =
-                        key_sequence(*key, vt.application_cursor(), modifiers.shift)
-                    {
-                        if modifiers.alt {
-                            bytes.push(27);
+                    if modifiers.alt && !modifiers.ctrl && !modifiers.mac_cmd {
+                        if let Some(character) = alt_character(*key, modifiers.shift) {
+                            bytes.extend([27, character]);
+                            continue;
                         }
+                    }
+                    if let Some(sequence) = key_sequence(*key, vt.application_cursor(), *modifiers)
+                    {
                         bytes.extend(sequence);
                     }
                 }
@@ -316,7 +432,6 @@ impl Terminal {
         if rows == 0 {
             return;
         }
-        self.selection = Selection::default();
         let mut state = self.screen.lock().unwrap();
         let vt = state.parser.screen_mut();
         if vt.mouse_protocol_mode() == vt100::MouseProtocolMode::None && !vt.alternate_screen() {
@@ -331,9 +446,11 @@ impl Terminal {
         let mut bytes = Vec::new();
         let steps = rows.unsigned_abs().min(32);
         if vt.mouse_protocol_mode() == vt100::MouseProtocolMode::None {
-            if let Some(sequence) = key_sequence(key, vt.application_cursor(), false) {
+            if let Some(sequence) =
+                key_sequence(key, vt.application_cursor(), egui::Modifiers::NONE)
+            {
                 for _ in 0..steps {
-                    bytes.extend(sequence);
+                    bytes.extend(&sequence);
                 }
             }
         } else {
@@ -499,23 +616,80 @@ fn control_key(key: Key) -> Option<u8> {
     Some(letter & 31)
 }
 
-fn key_sequence(key: Key, application_cursor: bool, shift: bool) -> Option<&'static [u8]> {
+/// Character a key stands for when combined with Alt, which terminals send as Escape plus that character.
+fn alt_character(key: Key, shift: bool) -> Option<u8> {
     Some(match key {
+        key if matches!(key.name().as_bytes(), [b'A'..=b'Z']) => {
+            let letter = key.name().as_bytes()[0];
+            if shift {
+                letter
+            } else {
+                letter.to_ascii_lowercase()
+            }
+        }
+        Key::Num0 if shift => b')',
+        Key::Num1 if shift => b'!',
+        Key::Num1 => b'1',
+        Key::Num2 if shift => b'@',
+        Key::Num2 => b'2',
+        Key::Num3 if shift => b'#',
+        Key::Num3 => b'3',
+        Key::Num4 if shift => b'$',
+        Key::Num4 => b'4',
+        Key::Num5 if shift => b'%',
+        Key::Num5 => b'5',
+        Key::Num6 if shift => b'^',
+        Key::Num6 => b'6',
+        Key::Num7 if shift => b'&',
+        Key::Num7 => b'7',
+        Key::Num8 if shift => b'*',
+        Key::Num8 => b'8',
+        Key::Num9 if shift => b'(',
+        Key::Num9 => b'9',
+        Key::Num0 => b'0',
+        Key::Space => b' ',
+        Key::Colon => b':',
+        Key::Comma => b',',
+        Key::Backslash => b'\\',
+        Key::Slash => b'/',
+        Key::Pipe => b'|',
+        Key::Questionmark => b'?',
+        Key::OpenBracket => b'[',
+        Key::CloseBracket => b']',
+        Key::Backtick => b'`',
+        Key::Minus => b'-',
+        Key::Period => b'.',
+        Key::Plus => b'+',
+        Key::Equals => b'=',
+        Key::Semicolon => b';',
+        Key::Quote => b'\'',
+        _ => return None,
+    })
+}
+
+fn key_sequence(key: Key, application_cursor: bool, modifiers: egui::Modifiers) -> Option<Vec<u8>> {
+    let code =
+        1 + u8::from(modifiers.shift) + 2 * u8::from(modifiers.alt) + 4 * u8::from(modifiers.ctrl);
+    let cursor = if application_cursor { b'O' } else { b'[' };
+    let cursor_key = |cursor: u8, letter: u8| {
+        Some(if code == 1 {
+            vec![27, cursor, letter]
+        } else {
+            format!("\x1b[1;{code}{}", letter as char).into_bytes()
+        })
+    };
+    let plain: &[u8] = match key {
+        Key::ArrowUp => return cursor_key(cursor, b'A'),
+        Key::ArrowDown => return cursor_key(cursor, b'B'),
+        Key::ArrowRight => return cursor_key(cursor, b'C'),
+        Key::ArrowLeft => return cursor_key(cursor, b'D'),
+        Key::Home => return cursor_key(b'[', b'H'),
+        Key::End => return cursor_key(b'[', b'F'),
         Key::Enter => b"\r",
         Key::Escape => b"\x1b",
         Key::Backspace => b"\x7f",
-        Key::Tab if shift => b"\x1b[Z",
+        Key::Tab if modifiers.shift => b"\x1b[Z",
         Key::Tab => b"\t",
-        Key::ArrowUp if application_cursor => b"\x1bOA",
-        Key::ArrowUp => b"\x1b[A",
-        Key::ArrowDown if application_cursor => b"\x1bOB",
-        Key::ArrowDown => b"\x1b[B",
-        Key::ArrowRight if application_cursor => b"\x1bOC",
-        Key::ArrowRight => b"\x1b[C",
-        Key::ArrowLeft if application_cursor => b"\x1bOD",
-        Key::ArrowLeft => b"\x1b[D",
-        Key::Home => b"\x1b[H",
-        Key::End => b"\x1b[F",
         Key::Delete => b"\x1b[3~",
         Key::Insert => b"\x1b[2~",
         Key::PageUp => b"\x1b[5~",
@@ -533,6 +707,11 @@ fn key_sequence(key: Key, application_cursor: bool, shift: bool) -> Option<&'sta
         Key::F11 => b"\x1b[23~",
         Key::F12 => b"\x1b[24~",
         _ => return None,
+    };
+    Some(if modifiers.alt {
+        [&[27][..], plain].concat()
+    } else {
+        plain.to_vec()
     })
 }
 
@@ -572,6 +751,141 @@ fn ansi_color(color: vt100::Color, default: Color32) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alt_and_modified_keys_encode_like_a_terminal() {
+        let alt = egui::Modifiers {
+            alt: true,
+            ..egui::Modifiers::NONE
+        };
+        let ctrl = egui::Modifiers::CTRL;
+        assert_eq!(alt_character(Key::B, false), Some(b'b'));
+        assert_eq!(alt_character(Key::B, true), Some(b'B'));
+        assert_eq!(alt_character(Key::Num1, true), Some(b'!'));
+        assert_eq!(alt_character(Key::Period, false), Some(b'.'));
+        assert_eq!(
+            key_sequence(Key::ArrowLeft, false, alt),
+            Some(b"\x1b[1;3D".to_vec())
+        );
+        assert_eq!(
+            key_sequence(Key::ArrowRight, true, ctrl),
+            Some(b"\x1b[1;5C".to_vec())
+        );
+        assert_eq!(
+            key_sequence(Key::ArrowUp, true, egui::Modifiers::NONE),
+            Some(b"\x1bOA".to_vec())
+        );
+        assert_eq!(
+            key_sequence(Key::Enter, false, alt),
+            Some(b"\x1b\r".to_vec())
+        );
+        assert_eq!(
+            key_sequence(Key::Tab, false, egui::Modifiers::SHIFT),
+            Some(b"\x1b[Z".to_vec())
+        );
+    }
+
+    #[test]
+    fn quoted_paths_stay_one_argument() {
+        assert_eq!(quote_path("/tmp/a b.txt"), "'/tmp/a b.txt'");
+        assert_eq!(quote_path("/tmp/it's.txt"), "'/tmp/it'\\''s.txt'");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn agent_program_is_found_below_the_shell_pid() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::{Command, Stdio};
+        let dir = std::env::temp_dir().join(format!("aura-apis-agent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let agent = dir.join("claude");
+        std::fs::write(&agent, "#!/bin/sh\nread _\n").unwrap();
+        std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let run = |script: String| {
+            Command::new("sh")
+                .args(["-c", &script])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let mut fake = run(format!("{}; :", agent.display()));
+        let mut plain = run("read _".to_owned());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while agent_program(fake.id()).is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "agent script never appeared below sh"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(agent_program(fake.id()), Some("claude".to_owned()));
+        assert_eq!(agent_program(plain.id()), None);
+        fake.kill().unwrap();
+        plain.kill().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wheel_scrolling_keeps_an_active_selection() {
+        let ctx = egui::Context::default();
+        let mut terminal = Terminal::start(
+            &ctx,
+            PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            },
+        )
+        .unwrap();
+        terminal.input.send(b"seq 1 200\r".to_vec()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !terminal.contents().lines().any(|line| line == "200") {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{:?}",
+                terminal.contents()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let bottom = terminal.contents();
+        let origin = egui::pos2(16.0, 16.0);
+        let area = egui::Rect::from_min_size(origin, egui::vec2(760.0, 330.0));
+        let cell = egui::vec2(10.0, 13.0);
+        let mut render = |events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 400.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        terminal.select(ui, area, cell);
+                    });
+                },
+            )
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        render(vec![]);
+        render(vec![button(origin + egui::vec2(0.5, 6.0), true)]);
+        let end = origin + egui::vec2(150.0, 32.0);
+        render(vec![egui::Event::PointerMoved(end)]);
+        let selected = terminal.selected_text();
+        assert!(selected.is_some());
+        terminal.wheel(1000.0, area, end, cell);
+        assert_eq!(terminal.selected_text().map(|_| ()), selected.map(|_| ()));
+        assert_ne!(terminal.contents(), bottom);
+    }
 
     #[test]
     fn mouse_wheel_reports_use_one_based_terminal_coordinates() {

@@ -1,9 +1,11 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod keybindings;
+mod observer;
 mod terminal;
 
 use keybindings::{Action, Keybindings};
+use observer::{Config as ObserverSettings, Observer, PRESETS};
 
 use aura_core::status::Status;
 use eframe::egui::{self, Color32, Frame, RichText, Stroke};
@@ -250,6 +252,7 @@ struct Pane {
     preset: usize,
     style: Option<TileStyle>,
     background_image: ImageSettings,
+    agent: Option<String>,
 }
 
 impl Pane {
@@ -263,6 +266,7 @@ impl Pane {
             terminal_error: None,
             style: None,
             background_image: ImageSettings::default(),
+            agent: None,
         }
     }
 
@@ -503,6 +507,8 @@ struct Preview {
     keybindings_error: Option<String>,
     pending_paste: Option<(usize, usize, std::time::Instant)>,
     live: bool,
+    observer: Observer,
+    observer_open: bool,
 }
 
 impl Default for Preview {
@@ -548,6 +554,8 @@ impl Default for Preview {
             keybindings_error: None,
             pending_paste: None,
             live: false,
+            observer: Observer::default(),
+            observer_open: false,
         }
     }
 }
@@ -559,6 +567,30 @@ enum PaneAction {
 
 fn caption(ui: &mut egui::Ui, label: &str) {
     ui.label(RichText::new(label).monospace().size(11.0).color(MUTED));
+}
+
+/// Where a new user gets the API key for a cloud observer provider.
+fn key_hint(provider: &str) -> Option<(&'static str, String)> {
+    let (url, hint) = match provider {
+        "Kilo (free cloud)" => (
+            "https://kilo.ai",
+            "Free: sign up at kilo.ai, open Settings → API keys, create a token, paste it here",
+        ),
+        "OpenAI" => (
+            "https://platform.openai.com/api-keys",
+            "Create a key at platform.openai.com → API keys (paid account required)",
+        ),
+        "Anthropic" => (
+            "https://console.anthropic.com/settings/keys",
+            "Create a key at console.anthropic.com → Settings → API keys",
+        ),
+        "Google Gemini" => (
+            "https://aistudio.google.com/apikey",
+            "Free tier available: create a key at aistudio.google.com → Get API key",
+        ),
+        _ => return None,
+    };
+    Some((url, hint.to_owned()))
 }
 
 impl eframe::App for Preview {
@@ -792,8 +824,19 @@ impl Preview {
             .iter()
             .any(|event| matches!(event, egui::Event::Paste(_)));
         let mut actions = Vec::new();
+        let extra_paste = |event: &egui::Event| {
+            matches!(
+                event,
+                egui::Event::Key { key: egui::Key::V, pressed: true, modifiers, .. }
+                    if modifiers.ctrl && modifiers.shift && !modifiers.alt && !modifiers.mac_cmd
+            )
+        };
         events.retain(|event| {
-            let Some(action) = self.keybindings.action(event) else {
+            let Some(action) = self
+                .keybindings
+                .action(event)
+                .or_else(|| extra_paste(event).then_some(Action::Paste))
+            else {
                 return true;
             };
             if !matches!(event, egui::Event::Key { repeat: true, .. }) {
@@ -802,7 +845,8 @@ impl Preview {
             false
         });
         let index = self.active;
-        if !actions.is_empty() && modifiers.alt {
+        // Alt+key is sent as Escape plus the key; the composed letter must not also be typed.
+        if modifiers.alt && !modifiers.ctrl && !modifiers.command {
             events.retain(|event| !matches!(event, egui::Event::Text(_)));
         }
         let changes_pane = actions.iter().any(|action| {
@@ -1044,6 +1088,7 @@ impl Preview {
                         self.studio = false;
                     }
                 }
+
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                     ui.label(
                         RichText::new(if self.compact {
@@ -1064,6 +1109,96 @@ impl Preview {
                         .clicked()
                     {
                         self.studio = !self.studio;
+                    }
+                    let enabled = self.observer.config.enabled;
+                    let text = match (self.compact, enabled) {
+                        (true, _) => "Obs",
+                        (false, true) => "Observer: ON",
+                        (false, false) => "Observer: OFF",
+                    };
+                    if ui
+                        .add(egui::Button::new(RichText::new(text).color(if enabled {
+                            GREEN
+                        } else {
+                            MUTED
+                        })))
+                        .on_hover_text("Observer agent settings")
+                        .clicked()
+                    {
+                        self.observer_open = true;
+                    }
+                    if !self.compact {
+                        ui.add_space(10.0);
+                        rail_caption(ui, "ACTIVE AGENTS");
+                        egui::ScrollArea::vertical()
+                            .id_salt("agent-list")
+                            .max_height((ui.available_height() * 0.8).max(60.0))
+                            .show(ui, |ui| {
+                                let mut jump = None;
+                                let mut empty = true;
+                                for (tab, panes) in self.panes.iter().enumerate() {
+                                    for (index, pane) in panes.iter().enumerate() {
+                                        let status = pane.agent_status();
+                                        let Some(agent) = pane
+                                            .agent
+                                            .as_deref()
+                                            .or((status != Status::Unknown).then_some("agent"))
+                                        else {
+                                            continue;
+                                        };
+                                        empty = false;
+                                        let (label, _) = status_label(status);
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    RichText::new(format!(
+                                                        "{} · {agent} · {label}",
+                                                        pane.name
+                                                    ))
+                                                    .size(12.0)
+                                                    .color(rail.text),
+                                                )
+                                                .frame(false),
+                                            )
+                                            .on_hover_text(format!("Jump to {}", pane.name))
+                                            .clicked()
+                                        {
+                                            jump = Some((tab, index));
+                                        }
+                                        match self.observer.notes.get(&pane.id) {
+                                            Some(note) => ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(&note.text)
+                                                        .size(11.0)
+                                                        .color(rail.text),
+                                                )
+                                                .wrap(),
+                                            ),
+                                            None if enabled => ui.label(
+                                                RichText::new("Observing…")
+                                                    .size(11.0)
+                                                    .color(rail.text),
+                                            ),
+                                            None => ui.label(
+                                                RichText::new("Observer is off")
+                                                    .size(11.0)
+                                                    .color(rail.text),
+                                            ),
+                                        };
+                                    }
+                                }
+                                if empty {
+                                    ui.label(
+                                        RichText::new("None running").size(11.0).color(rail.text),
+                                    );
+                                }
+                                if let Some((tab, index)) = jump {
+                                    self.tab = tab;
+                                    self.active = index;
+                                    self.zoom[tab] = None;
+                                    self.studio = false;
+                                }
+                            });
                     }
                 });
             });
@@ -1157,6 +1292,7 @@ impl Preview {
                 }
                 ui.add_space(10.0);
                 let mut action = None;
+                let mut paste = false;
                 let count = self.panes[self.tab].len();
                 let area = ui.available_rect_before_wrap();
                 let mut tiles = Vec::new();
@@ -1259,11 +1395,23 @@ impl Preview {
                                             && self.rename.is_none()
                                             && !self.wallpaper_open
                                             && !self.keybindings_open
+                                            && !self.observer_open
                                         {
-                                            let (pointer, delta) = ui.input(|input| {
+                                            let (pointer, delta, dropped) = ui.input(|input| {
                                                 (
-                                                    input.pointer.hover_pos(),
+                                                    input.pointer.latest_pos(),
                                                     input.raw_scroll_delta.y,
+                                                    input
+                                                        .raw
+                                                        .dropped_files
+                                                        .iter()
+                                                        .filter_map(|file| file.path.as_ref())
+                                                        .map(|path| {
+                                                            terminal::quote_path(
+                                                                &path.to_string_lossy(),
+                                                            )
+                                                        })
+                                                        .collect::<Vec<_>>(),
                                                 )
                                             });
                                             if let Some(pointer) =
@@ -1272,13 +1420,26 @@ impl Preview {
                                                 if delta != 0.0 && ui.rect_contains_pointer(area) {
                                                     terminal.wheel(delta, area, pointer, cell);
                                                 }
+                                                if !dropped.is_empty() {
+                                                    self.active = index;
+                                                    let events: Vec<_> = dropped
+                                                        .iter()
+                                                        .map(|path| egui::Event::Text(path.clone()))
+                                                        .collect();
+                                                    pane.terminal_error = terminal
+                                                        .input(&events)
+                                                        .err()
+                                                        .map(str::to_owned);
+                                                }
                                             }
                                         }
+
                                         if !menu_open
                                             && !self.studio
                                             && self.rename.is_none()
                                             && !self.wallpaper_open
                                             && !self.keybindings_open
+                                            && !self.observer_open
                                         {
                                             let (focus, paste) = terminal.select(ui, area, cell);
                                             if focus {
@@ -1377,6 +1538,11 @@ impl Preview {
                                     self.active = index;
                                     ui.close_menu();
                                 }
+                                if ui.button("Paste").clicked() {
+                                    paste = true;
+                                    self.active = index;
+                                    ui.close_menu();
+                                }
                                 if ui.button("Copy terminal output").clicked() {
                                     ui.ctx().copy_text(pane.contents());
                                     ui.close_menu();
@@ -1398,12 +1564,17 @@ impl Preview {
                 if let Some(action) = action {
                     self.update_panes(action);
                 }
+                if paste {
+                    self.request_paste(ctx);
+                }
             });
+        self.observer.poll(&mut self.panes);
         if self.live
             && !self.studio
             && self.rename.is_none()
             && !self.wallpaper_open
             && !self.keybindings_open
+            && !self.observer_open
             && !menu_open
             && !ctx.memory(|memory| memory.any_popup_open())
         {
@@ -1455,6 +1626,93 @@ impl Preview {
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| self.wallpaper.controls(ui, 0.8));
+        }
+        if self.observer_open {
+            let mut changed = false;
+            let mut save = false;
+            egui::Window::new("Observer agent")
+                .open(&mut self.observer_open)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .show(ctx, |ui| {
+                    let config = &mut self.observer.config;
+                    ui.label("Watches each agent pane and reports what it is doing.");
+                    changed |= ui
+                        .checkbox(&mut config.enabled, "Observer enabled")
+                        .changed();
+                    ui.separator();
+                    ui.label("Provider");
+                    let mut chosen = false;
+                    egui::ComboBox::from_id_salt("observer-provider")
+                        .selected_text(&config.provider)
+                        .show_ui(ui, |ui| {
+                            for preset in &PRESETS {
+                                if ui
+                                    .selectable_value(
+                                        &mut config.provider,
+                                        preset.name.to_owned(),
+                                        preset.name,
+                                    )
+                                    .clicked()
+                                {
+                                    config.endpoint = preset.endpoint.to_owned();
+                                    config.model = preset.model.to_owned();
+                                    chosen = true;
+                                }
+                            }
+                            chosen |= ui
+                                .selectable_value(
+                                    &mut config.provider,
+                                    "Custom".to_owned(),
+                                    "Custom (OpenAI-compatible)",
+                                )
+                                .clicked();
+                        });
+                    changed |= chosen;
+                    let edit = |ui: &mut egui::Ui, label: &str, value: &mut String| {
+                        ui.label(label);
+                        ui.add_sized(
+                            [ui.available_width(), 22.0],
+                            egui::TextEdit::singleline(value),
+                        )
+                        .changed()
+                    };
+                    changed |= edit(ui, "API key", &mut config.api_key);
+                    if let Some((url, hint)) = key_hint(&config.provider) {
+                        if config.api_key.trim().is_empty() {
+                            ui.colored_label(AMBER, hint);
+                            ui.horizontal(|ui| {
+                                if ui.link("Open the keys page").clicked() {
+                                    ctx.open_url(egui::OpenUrl::new_tab(url));
+                                }
+                                if ui.small_button("Copy link").clicked() {
+                                    ctx.copy_text(url.to_owned());
+                                }
+                            });
+                        }
+                    }
+                    if edit(ui, "API endpoint", &mut config.endpoint) {
+                        config.provider = "Custom".to_owned();
+                        changed = true;
+                    }
+                    if edit(ui, "Model", &mut config.model) {
+                        config.provider = "Custom".to_owned();
+                        changed = true;
+                    }
+                    if let Some(error) = &self.observer.error {
+                        ui.colored_label(AMBER, error);
+                    }
+                    ui.label(format!(
+                        "Saved to {}",
+                        ObserverSettings::path()
+                            .map_or_else(|| "?".to_owned(), |path| path.display().to_string())
+                    ));
+                    save = ui.button("Save").clicked();
+                });
+            if changed || save {
+                self.observer.save();
+            }
         }
         if let Some(mut draft) = self.rename.take() {
             let mut open = true;
@@ -1565,10 +1823,12 @@ fn main() -> eframe::Result<()> {
             let mut app = Preview {
                 logo: Some(logo),
                 live: true,
+                observer: Observer::load(),
                 ..Preview::default()
             };
             app.reload_keybindings();
             app.keybindings_open = app.keybindings_error.is_some();
+            app.observer_open = app.observer.error.is_some();
             Ok(Box::new(app))
         }),
     )
@@ -1577,6 +1837,212 @@ fn main() -> eframe::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    fn live_app() -> Preview {
+        Preview {
+            live: true,
+            ..Preview::default()
+        }
+    }
+
+    #[cfg(unix)]
+    fn live_render(
+        ctx: &egui::Context,
+        app: &mut Preview,
+        events: Vec<egui::Event>,
+        dropped_files: Vec<egui::DroppedFile>,
+    ) {
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1114.0, 674.0),
+                )),
+                events,
+                dropped_files,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        );
+        app.observer.poll(&mut app.panes);
+    }
+
+    #[cfg(unix)]
+    fn wait_until(mut ready: impl FnMut() -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !ready() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for the shell"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_a_file_inserts_its_path_and_waits_for_enter() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("aura apis drop {}.sh", std::process::id()));
+        std::fs::write(&path, "#!/bin/sh\necho AURA_DROPPED_RAN\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = live_app();
+        live_render(&ctx, &mut app, vec![], vec![]);
+        live_render(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(egui::pos2(390.0, 310.0))],
+            vec![egui::DroppedFile {
+                path: Some(path.clone()),
+                ..Default::default()
+            }],
+        );
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        live_render(&ctx, &mut app, vec![], vec![]);
+        let pane = &app.panes[0][0];
+        assert!(pane.contents().contains(&path.display().to_string()));
+        assert!(!pane.contents().contains("AURA_DROPPED_RAN"));
+        let enter = || {
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        };
+        live_render(&ctx, &mut app, enter(), vec![]);
+        wait_until(|| app.panes[0][0].contents().contains("AURA_DROPPED_RAN"));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn alt_plus_key_reaches_the_shell_as_escape_and_key() {
+        let ctx = egui::Context::default();
+        let mut app = live_app();
+        live_render(&ctx, &mut app, vec![], vec![]);
+        let key = |key, modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        live_render(
+            &ctx,
+            &mut app,
+            vec![
+                egui::Event::Text("stty -echo; cat -v".to_owned()),
+                key(egui::Key::Enter, egui::Modifiers::NONE),
+            ],
+            vec![],
+        );
+        wait_until(|| app.panes[0][0].contents().contains("cat -v"));
+        let alt = egui::Modifiers {
+            alt: true,
+            ..egui::Modifiers::NONE
+        };
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1114.0, 674.0),
+                )),
+                events: vec![key(egui::Key::B, alt), egui::Event::Text("å".to_owned())],
+                modifiers: alt,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        );
+        live_render(
+            &ctx,
+            &mut app,
+            vec![
+                key(egui::Key::ArrowLeft, egui::Modifiers::CTRL),
+                egui::Event::Text("é".to_owned()),
+            ],
+            vec![],
+        );
+        wait_until(|| app.panes[0][0].contents().contains("é"));
+        let contents = app.panes[0][0].contents();
+        let echoed = contents.rsplit("cat -v").next().unwrap();
+        assert!(echoed.contains("^[b"), "{echoed:?}");
+        assert!(echoed.contains("^[[1;5D"), "{echoed:?}");
+        assert!(!echoed.contains("å"), "{echoed:?}");
+        assert!(echoed.contains("é"), "{echoed:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ctrl_shift_v_asks_for_the_clipboard() {
+        let ctx = egui::Context::default();
+        let mut app = live_app();
+        live_render(&ctx, &mut app, vec![], vec![]);
+        let modifiers = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1114.0, 674.0),
+                )),
+                events: vec![egui::Event::Key {
+                    key: egui::Key::V,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }],
+                modifiers,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        );
+        assert!(output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::RequestPaste)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_agent_running_in_a_pane_is_listed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("aura-apis-fake-agent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let agent = dir.join("claude");
+        std::fs::write(&agent, "#!/bin/sh\necho AURA_FAKE_AGENT\nread _\n").unwrap();
+        std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = live_app();
+        live_render(&ctx, &mut app, vec![], vec![]);
+        live_render(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Text(agent.display().to_string())],
+            vec![],
+        );
+        let enter = || {
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        };
+        live_render(&ctx, &mut app, enter(), vec![]);
+        wait_until(|| {
+            live_render(&ctx, &mut app, vec![], vec![]);
+            app.panes[0][0].agent.is_some()
+        });
+        assert_eq!(app.panes[0][0].agent.as_deref(), Some("claude"));
+        assert!(app.panes[0][1].agent.is_none());
+        assert!(app.panes[0][0].contents().contains("AURA_FAKE_AGENT"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn right_click_opens_menu(x: f32, y: f32, label: &str) {
         let ctx = egui::Context::default();
@@ -1924,6 +2390,15 @@ mod tests {
         });
         std::fs::remove_file(path).unwrap();
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default())));
+    }
+
+    #[test]
+    fn cloud_observers_are_led_to_their_keys_and_local_ones_are_not() {
+        assert!(key_hint("Kilo (free cloud)").is_some());
+        assert!(key_hint("OpenAI").is_some());
+        assert!(key_hint("Ollama").is_none());
+        assert!(key_hint("LM Studio").is_none());
+        assert!(key_hint("Custom").is_none());
     }
 
     #[test]

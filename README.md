@@ -86,6 +86,22 @@ The left rail supports tab selection, resizing, and compact mode. Agents that
 emit OSC 7501 show their status in the workspace and the attention drawer.
 Theme Studio edits the selected pane’s colors, fonts, and background image.
 
+The lower rail lists **Active agents**: every pane running a known agent
+program (claude, codex, aura, opencode, gemini, aider and others) or reporting
+an OSC 7501 state. Click one to jump to its pane. Detection reads the process
+tree under each pane's shell, so it works on Linux only.
+
+**Observer** is a model that reads each agent pane once its output pauses and
+posts a one or two sentence note under that agent. Open **Observer: OFF/ON** in
+the lower rail to switch it on and pick a provider. Ollama and LM Studio keep
+it local-only; OpenAI, Anthropic, Google Gemini and **Kilo (free cloud)** use
+the internet — the Kilo preset hits the Kilo gateway's `:free` models, which
+need only a free kilo.ai account token and are rate-limited per IP. **Custom**
+speaks the OpenAI chat format. Settings are saved to `$XDG_CONFIG_HOME/aura-apis/observer.toml`
+(`~/.config/aura-apis/observer.toml` by default) with owner-only permissions,
+including the API key. The visible text of agent panes is sent to the chosen
+endpoint.
+
 Desktop shells are currently owned by the desktop process and end when the
 window closes. Daemon-managed shells created through `apis` support separate
 reattachment.
@@ -104,10 +120,20 @@ and **View** menus provide pane actions and workspace display controls.
 ### Clipboard and keybindings
 
 Drag across terminal text to select and copy it to the system clipboard.
-Middle-click a pane to paste into it, or press Ctrl+V in the active pane.
+The mouse wheel keeps an active selection, so you can scroll while selecting.
+Middle-click a pane to paste into it, press Ctrl+V or Ctrl+Shift+V in the
+active pane, or right-click the pane and choose **Paste**.
 Ctrl+Shift+C copies the current selection and Ctrl+C interrupts the shell.
 Use the mouse wheel over a terminal or Shift+PageUp and Shift+PageDown to
 scroll through shell history. Full-screen terminal programs receive wheel input.
+
+Alt+key is sent to the shell as Escape followed by that key (Alt+B, Alt+F,
+Alt+.), Alt+arrows and Ctrl+Shift+arrows use the standard modified-key codes,
+and Ctrl+Left and Ctrl+Right move by word in bash and zsh. Shortcuts your
+window manager reserves, such as Alt+Tab, never reach the app.
+
+Drop a file from a file manager onto a pane to insert its path, quoted for the
+shell. Nothing runs until you press Enter.
 
 The app creates `$XDG_CONFIG_HOME/aura-apis/keybindings.toml` on Linux
 (`~/.config/aura-apis/keybindings.toml` by default), or

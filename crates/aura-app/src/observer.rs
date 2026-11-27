@@ -1,0 +1,602 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
+
+use aura_core::status::Status;
+use serde::{Deserialize, Serialize};
+
+use crate::Pane;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Api {
+    OpenAi,
+    Anthropic,
+}
+
+pub struct Preset {
+    pub name: &'static str,
+    pub api: Api,
+    pub endpoint: &'static str,
+    pub model: &'static str,
+}
+
+pub const PRESETS: [Preset; 6] = [
+    Preset {
+        name: "Ollama",
+        api: Api::OpenAi,
+        endpoint: "http://localhost:11434/v1",
+        model: "llama3.2",
+    },
+    Preset {
+        name: "LM Studio",
+        api: Api::OpenAi,
+        endpoint: "http://localhost:1234/v1",
+        model: "local-model",
+    },
+    Preset {
+        name: "Kilo (free cloud)",
+        api: Api::OpenAi,
+        endpoint: "https://ai-gateway.kilo.ai/api/v1",
+        model: "nvidia/nemotron-3.5-lightning:free",
+    },
+    Preset {
+        name: "OpenAI",
+        api: Api::OpenAi,
+        endpoint: "https://api.openai.com/v1",
+        model: "gpt-4o-mini",
+    },
+    Preset {
+        name: "Anthropic",
+        api: Api::Anthropic,
+        endpoint: "https://api.anthropic.com/v1",
+        model: "claude-sonnet-5-5",
+    },
+    Preset {
+        name: "Google Gemini",
+        api: Api::OpenAi,
+        endpoint: "https://generativelanguage.googleapis.com/v1beta/openai",
+        model: "gemini-2.5-flash",
+    },
+];
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+const RESPONSE_TOKENS: u64 = 200;
+const MAX_CONTENT_CHARS: usize = 24_000;
+
+const SYSTEM: &str = "You are the observer agent for AURA APIS, a terminal workspace. You are given the visible text of one terminal pane where a coding agent is running. Reply in one or two short plain sentences: what the agent is doing right now, and whether the person at the keyboard needs to act now (answer a question, approve a prompt, fix an error) or whether the work is finished. If the agent is waiting on the person, start with 'Needs you: '. No preamble, no markdown.";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub enabled: bool,
+    pub provider: String,
+    pub endpoint: String,
+    pub model: String,
+    pub api_key: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let preset = &PRESETS[0];
+        Self {
+            enabled: false,
+            provider: preset.name.to_owned(),
+            endpoint: preset.endpoint.to_owned(),
+            model: preset.model.to_owned(),
+            api_key: String::new(),
+        }
+    }
+}
+
+impl Config {
+    pub fn path() -> Option<PathBuf> {
+        crate::keybindings::config_dir().map(|dir| dir.join("observer.toml"))
+    }
+
+    pub fn load_from(path: &Path) -> io::Result<Self> {
+        toml::from_str(&fs::read_to_string(path)?)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+
+    pub fn save_to(&self, path: &Path) -> io::Result<()> {
+        let text = toml::to_string_pretty(self)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            fs::create_dir_all(parent)?;
+        }
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        io::Write::write_all(&mut options.open(path)?, text.as_bytes())
+    }
+
+    fn api(&self) -> Api {
+        PRESETS
+            .iter()
+            .find(|preset| preset.name == self.provider)
+            .map_or(Api::OpenAi, |preset| preset.api)
+    }
+
+    fn url(&self) -> String {
+        let route = match self.api() {
+            Api::OpenAi => "chat/completions",
+            Api::Anthropic => "messages",
+        };
+        format!("{}/{route}", self.endpoint.trim_end_matches('/'))
+    }
+
+    pub fn observe(&self, pane: &str, status: Status, contents: &str) -> Result<String, String> {
+        let user = format!(
+            "Pane {pane:?} reports the agent state {status:?}.\n\nTerminal:\n{}",
+            tail(contents, MAX_CONTENT_CHARS)
+        );
+        let agent = ureq::AgentBuilder::new().timeout(REQUEST_TIMEOUT).build();
+        let request = agent.post(&self.url());
+        let response = match self.api() {
+            Api::OpenAi => {
+                let request = if self.api_key.is_empty() {
+                    request
+                } else {
+                    request.set("Authorization", &format!("Bearer {}", self.api_key))
+                };
+                request.send_json(serde_json::json!({
+                    "model": self.model,
+                    "messages": [
+                        {"role": "system", "content": SYSTEM},
+                        {"role": "user", "content": user},
+                    ],
+                    "temperature": 0.2,
+                    "max_tokens": RESPONSE_TOKENS,
+                }))
+            }
+            Api::Anthropic => request
+                .set("x-api-key", &self.api_key)
+                .set("anthropic-version", "2023-06-01")
+                .send_json(serde_json::json!({
+                    "model": self.model,
+                    "max_tokens": RESPONSE_TOKENS,
+                    "system": SYSTEM,
+                    "messages": [{"role": "user", "content": user}],
+                })),
+        };
+        let response = response.map_err(|error| match error {
+            ureq::Error::Status(_, response) => response.into_string().unwrap_or_default(),
+            other => other.to_string(),
+        })?;
+        let value: serde_json::Value = response.into_json().map_err(|error| error.to_string())?;
+        let text = match self.api() {
+            Api::OpenAi => &value["choices"][0]["message"]["content"],
+            Api::Anthropic => &value["content"][0]["text"],
+        };
+        text.as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| head(&value.to_string(), 300))
+    }
+}
+
+fn tail(text: &str, max_chars: usize) -> &str {
+    let mut start = text.len().saturating_sub(max_chars);
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    &text[start..]
+}
+
+fn head(text: &str, max_chars: usize) -> String {
+    match text.char_indices().nth(max_chars) {
+        Some((index, _)) => format!("{}…", &text[..index]),
+        None => text.to_owned(),
+    }
+}
+
+fn default_log_path() -> Option<PathBuf> {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("state"))
+        })
+        .map(|dir| dir.join("aura-apis").join("observer.log"))
+}
+
+fn timestamp() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let z = (secs / 86400) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    let clock = secs % 86400;
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}",
+        clock / 3600,
+        (clock / 60) % 60,
+        clock % 60
+    )
+}
+
+pub struct Note {
+    status: Status,
+    hash: u64,
+    pub text: String,
+}
+
+pub struct Observer {
+    pub config: Config,
+    pub error: Option<String>,
+    pub notes: HashMap<usize, Note>,
+    pending: HashSet<usize>,
+    sender: mpsc::Sender<(usize, String, Note)>,
+    results: Receiver<(usize, String, Note)>,
+    idle: Duration,
+    checked: Option<Instant>,
+    /// Overrides where observations are logged; None means the default state file.
+    pub log: Option<PathBuf>,
+}
+
+impl Default for Observer {
+    fn default() -> Self {
+        let (sender, results) = mpsc::channel();
+        Self {
+            config: Config::default(),
+            error: None,
+            notes: HashMap::new(),
+            pending: HashSet::new(),
+            sender,
+            results,
+            idle: Duration::from_secs(5),
+            checked: None,
+            log: None,
+        }
+    }
+}
+
+impl Observer {
+    pub fn load() -> Self {
+        let mut observer = Self::default();
+        if let Some(path) = Config::path() {
+            match Config::load_from(&path) {
+                Ok(config) => observer.config = config,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => observer.error = Some(format!("{}: {error}", path.display())),
+            }
+        }
+        observer
+    }
+
+    pub fn save(&mut self) {
+        let saved = Config::path()
+            .ok_or_else(|| "No configuration directory".to_owned())
+            .and_then(|path| {
+                self.config
+                    .save_to(&path)
+                    .map_err(|error| format!("{}: {error}", path.display()))
+            });
+        match saved {
+            Ok(()) => {
+                self.error = None;
+                self.notes.clear();
+            }
+            Err(error) => self.error = Some(error),
+        }
+    }
+
+    /// One line per finished observation, kept across sessions.
+    fn append_log(&self, pane: &str, note: &Note) {
+        let Some(path) = self.log.clone().or_else(default_log_path) else {
+            return;
+        };
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            let _ = fs::create_dir_all(parent);
+        }
+        let line = format!(
+            "{}\t{}\t{:?}\t{}\n",
+            timestamp(),
+            pane,
+            note.status,
+            note.text.replace(['\t', '\n'], " ")
+        );
+        if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+            let _ = io::Write::write_all(&mut file, line.as_bytes());
+        }
+    }
+
+    pub fn poll(&mut self, panes: &mut [Vec<Pane>]) {
+        loop {
+            match self.results.try_recv() {
+                Ok((id, pane, note)) => {
+                    self.pending.remove(&id);
+                    self.append_log(&pane, &note);
+                    self.notes.insert(id, note);
+                }
+                Err(_) => break,
+            }
+        }
+        if self
+            .checked
+            .is_some_and(|checked| checked.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        self.checked = Some(Instant::now());
+        let live: HashSet<usize> = panes.iter().flatten().map(|pane| pane.id).collect();
+        self.notes.retain(|id, _| live.contains(id));
+        self.pending.retain(|id| live.contains(id));
+        if !self.config.enabled {
+            self.notes.clear();
+        }
+        for pane in panes.iter_mut().flatten() {
+            let status = pane.agent_status();
+            let Some(terminal) = pane.terminal.as_mut() else {
+                pane.agent = None;
+                continue;
+            };
+            pane.agent = terminal.agent().map(str::to_owned);
+            if !self.config.enabled || (pane.agent.is_none() && status == Status::Unknown) {
+                continue;
+            }
+            if self.pending.contains(&pane.id) || terminal.idle_for() < self.idle {
+                continue;
+            }
+            let contents = terminal.contents();
+            let mut hasher = DefaultHasher::new();
+            contents.hash(&mut hasher);
+            let hash = hasher.finish();
+            if self
+                .notes
+                .get(&pane.id)
+                .is_some_and(|note| note.status == status && note.hash == hash)
+            {
+                continue;
+            }
+            self.pending.insert(pane.id);
+            let (config, sender) = (self.config.clone(), self.sender.clone());
+            let (id, name) = (pane.id, pane.name.clone());
+            std::thread::spawn(move || {
+                let text = config
+                    .observe(&name, status, &contents)
+                    .unwrap_or_else(|error| format!("Observer error: {}", head(&error, 300)));
+                let _ = sender.send((id, name, Note { status, hash, text }));
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terminal::Terminal;
+    use eframe::egui;
+    use portable_pty::PtySize;
+
+    fn live_pane(id: usize) -> Pane {
+        let mut pane = Pane::new(id, "Agent pane".to_owned(), 0);
+        pane.terminal = Some(
+            Terminal::start(
+                &egui::Context::default(),
+                PtySize {
+                    rows: 24,
+                    cols: 80,
+                    pixel_width: 0,
+                    pixel_height: 0,
+                },
+            )
+            .unwrap(),
+        );
+        // Reports the working state on the same OSC 7501 channel real agents use.
+        pane.terminal
+            .as_mut()
+            .unwrap()
+            .input(&[egui::Event::Text(
+                "printf '\\033]7501;status=working\\007'\r".to_owned(),
+            )])
+            .unwrap();
+        pane
+    }
+
+    fn observer_pointing_at(endpoint: String) -> Observer {
+        Observer {
+            config: Config {
+                enabled: true,
+                endpoint,
+                ..Config::default()
+            },
+            idle: Duration::ZERO,
+            ..Observer::default()
+        }
+    }
+
+    fn wait_for_note(observer: &mut Observer, panes: &mut [Vec<Pane>], id: usize) -> String {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            observer.poll(panes);
+            if let Some(note) = observer.notes.get(&id) {
+                return note.text.clone();
+            }
+            assert!(Instant::now() < deadline, "no note arrived for pane {id}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saved_config_keeps_the_key_private_and_round_trips() {
+        let path =
+            std::env::temp_dir().join(format!("aura-apis-observer-{}.toml", std::process::id()));
+        let config = Config {
+            enabled: true,
+            api_key: "example-not-a-real-key".to_owned(),
+            ..Config::default()
+        };
+        config.save_to(&path).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        assert_eq!(Config::load_from(&path).unwrap(), config);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn presets_pick_their_request_format_and_url() {
+        let anthropic = PRESETS
+            .iter()
+            .find(|preset| preset.name == "Anthropic")
+            .unwrap();
+        let mut config = Config {
+            provider: "Anthropic".to_owned(),
+            endpoint: anthropic.endpoint.to_owned(),
+            ..Config::default()
+        };
+        assert_eq!(config.api(), Api::Anthropic);
+        assert_eq!(config.url(), "https://api.anthropic.com/v1/messages");
+        config.provider = "Custom".to_owned();
+        config.endpoint = "http://localhost:9999/v1/".to_owned();
+        assert_eq!(config.api(), Api::OpenAi);
+        assert_eq!(config.url(), "http://localhost:9999/v1/chat/completions");
+        assert_eq!(tail("héllo wörld", 5), "örld");
+        assert_eq!(head("abcdef", 3), "abc…");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn observer_sends_the_pane_to_the_model_and_shows_its_answer() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            use std::io::Read;
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0; 4096];
+            loop {
+                let count = stream.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..count]);
+                if let Some(split) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let length = request[..split]
+                        .split(|byte| *byte == b'\n')
+                        .find_map(|line| {
+                            std::str::from_utf8(line)
+                                .ok()?
+                                .to_ascii_lowercase()
+                                .strip_prefix("content-length: ")?
+                                .trim()
+                                .parse::<usize>()
+                                .ok()
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= split + 4 + length {
+                        break;
+                    }
+                }
+            }
+            use std::io::Write;
+            let body =
+                serde_json::json!({"choices": [{"message": {"content": "AURA_NOTE"}}]}).to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            String::from_utf8(request).unwrap()
+        });
+        let mut observer = observer_pointing_at(endpoint);
+        let log =
+            std::env::temp_dir().join(format!("aura-apis-observer-log-{}.txt", std::process::id()));
+        observer.log = Some(log.clone());
+        let mut panes = vec![vec![live_pane(7)]];
+        let note = wait_for_note(&mut observer, &mut panes, 7);
+        assert_eq!(note, "AURA_NOTE");
+        let logged = fs::read_to_string(&log).unwrap();
+        assert_eq!(logged.lines().count(), 1, "{logged}");
+        let line = logged.trim_end();
+        assert!(line.contains("\tAgent pane\tWorking\tAURA_NOTE"), "{line}");
+        assert!(timestamp().starts_with(&line[..10]), "{line}");
+        fs::remove_file(log).unwrap();
+        let request = server.join().unwrap();
+        assert!(
+            request.starts_with("POST /v1/chat/completions "),
+            "{request}"
+        );
+        assert!(request.contains("Agent pane"), "{request}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn observer_turns_a_failed_request_into_an_error_note() {
+        let mut observer = observer_pointing_at("http://127.0.0.1:9/v1".to_owned());
+        observer.log = Some(std::env::temp_dir().join(format!(
+            "aura-apis-observer-log-err-{}.txt",
+            std::process::id()
+        )));
+        let mut panes = vec![vec![live_pane(1)]];
+        assert!(wait_for_note(&mut observer, &mut panes, 1).starts_with("Observer error:"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn disabled_observer_never_contacts_the_model() {
+        let mut observer = observer_pointing_at("http://127.0.0.1:9/v1".to_owned());
+        observer.config.enabled = false;
+        let mut panes = vec![vec![live_pane(1)]];
+        for _ in 0..3 {
+            observer.poll(&mut panes);
+        }
+        assert!(observer.pending.is_empty());
+        assert!(observer.notes.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "needs a local Ollama serving granite4.1:3b"]
+    fn live_local_ollama_answers_a_pane() {
+        if std::net::TcpStream::connect_timeout(
+            &"127.0.0.1:11434".parse().unwrap(),
+            Duration::from_secs(2),
+        )
+        .is_err()
+        {
+            return;
+        }
+        let config = Config {
+            model: "granite4.1:3b".to_owned(),
+            ..Config::default()
+        };
+        let answer = config
+            .observe(
+                "Runtime",
+                Status::Unknown,
+                "$ claude\nClaude Code v2\n> fix the failing test in src/pay.rs\n\n● Bash(cargo test -p pay)\n  ⎿  test refunds_rejected_after_deadline FAILED\n\nDo you want to proceed? ❯ 1. Yes\n  2. No",
+            )
+            .unwrap();
+        eprintln!("{answer}");
+        assert!(!answer.is_empty());
+    }
+}

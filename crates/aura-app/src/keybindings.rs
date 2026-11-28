@@ -15,6 +15,12 @@ pub enum Action {
     Zoom,
     Rename,
     Close,
+    Find,
+    CommandPalette,
+    NextTab,
+    PrevTab,
+    NextPane,
+    PrevPane,
 }
 
 impl Action {
@@ -29,6 +35,12 @@ impl Action {
             Self::Zoom => "Zoom / unzoom",
             Self::Rename => "Rename pane",
             Self::Close => "Close pane",
+            Self::Find => "Find in pane",
+            Self::CommandPalette => "Command palette",
+            Self::NextTab => "Next tab",
+            Self::PrevTab => "Previous tab",
+            Self::NextPane => "Next pane",
+            Self::PrevPane => "Previous pane",
         }
     }
 }
@@ -108,6 +120,12 @@ struct TerminalConfig {
     zoom: String,
     rename: String,
     close: String,
+    find: String,
+    command_palette: String,
+    next_tab: String,
+    prev_tab: String,
+    next_pane: String,
+    prev_pane: String,
 }
 
 impl Default for TerminalConfig {
@@ -122,6 +140,12 @@ impl Default for TerminalConfig {
             zoom: "Ctrl+Shift+Z".into(),
             rename: "Ctrl+Shift+R".into(),
             close: "Ctrl+Shift+W".into(),
+            find: "Ctrl+Shift+F".into(),
+            command_palette: "Ctrl+Shift+P".into(),
+            next_tab: "Ctrl+PageDown".into(),
+            prev_tab: "Ctrl+PageUp".into(),
+            next_pane: "Ctrl+Alt+Right".into(),
+            prev_pane: "Ctrl+Alt+Left".into(),
         }
     }
 }
@@ -197,6 +221,12 @@ impl Keybindings {
             (config.zoom, Action::Zoom),
             (config.rename, Action::Rename),
             (config.close, Action::Close),
+            (config.find, Action::Find),
+            (config.command_palette, Action::CommandPalette),
+            (config.next_tab, Action::NextTab),
+            (config.prev_tab, Action::PrevTab),
+            (config.next_pane, Action::NextPane),
+            (config.prev_pane, Action::PrevPane),
         ] {
             let chord = if binding.trim().is_empty() {
                 None
@@ -256,5 +286,53 @@ mod tests {
         );
         assert_eq!(settings.action(&event(Key::V, Modifiers::CTRL)), None);
         assert!(Keybindings::parse("[terminal]\npaste = \"Ctrl+Shift+C\"").is_err());
+    }
+
+    #[test]
+    fn legacy_nine_key_toml_loads_with_new_defaults() {
+        let legacy = r#"
+[terminal]
+new_tile = "Ctrl+Shift+N"
+new_tab = "Ctrl+Shift+T"
+copy = "Ctrl+Shift+C"
+paste = "Ctrl+V"
+split_right = "Ctrl+Shift+Right"
+split_down = "Ctrl+Shift+Down"
+zoom = "Ctrl+Shift+Z"
+rename = "Ctrl+Shift+R"
+close = "Ctrl+Shift+W"
+"#;
+        let parsed = Keybindings::parse(legacy).unwrap();
+        let event = |key, modifiers| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        assert_eq!(
+            parsed.action(&event(Key::F, Modifiers::CTRL | Modifiers::SHIFT)),
+            Some(Action::Find)
+        );
+        assert_eq!(
+            parsed.action(&event(Key::P, Modifiers::CTRL | Modifiers::SHIFT)),
+            Some(Action::CommandPalette)
+        );
+        assert_eq!(
+            parsed.action(&event(Key::PageDown, Modifiers::CTRL)),
+            Some(Action::NextTab)
+        );
+        assert_eq!(
+            parsed.action(&event(Key::PageUp, Modifiers::CTRL)),
+            Some(Action::PrevTab)
+        );
+        assert_eq!(
+            parsed.action(&event(Key::ArrowRight, Modifiers::CTRL | Modifiers::ALT)),
+            Some(Action::NextPane)
+        );
+        assert_eq!(
+            parsed.action(&event(Key::ArrowLeft, Modifiers::CTRL | Modifiers::ALT)),
+            Some(Action::PrevPane)
+        );
     }
 }

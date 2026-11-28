@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="auraGlow" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#00e5ff" stop-opacity="0.26"/>
+      <stop offset="46%" stop-color="#8b5cf6" stop-opacity="0.16"/>
+      <stop offset="78%" stop-color="#ff65c2" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#04070c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bgGrad" x1="12%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#111a2d"/>
+      <stop offset="50%" stop-color="#090e18"/>
+      <stop offset="100%" stop-color="#04070d"/>
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00e5ff" stop-opacity="0.82"/>
+      <stop offset="50%" stop-color="#9b6bff" stop-opacity="0.40"/>
+      <stop offset="100%" stop-color="#ff65c2" stop-opacity="0.86"/>
+    </linearGradient>
+    <linearGradient id="leftBlade" x1="25%" y1="0%" x2="75%" y2="100%">
+      <stop offset="0%" stop-color="#ecfeff"/>
+      <stop offset="28%" stop-color="#00e5ff"/>
+      <stop offset="100%" stop-color="#007ca6"/>
+    </linearGradient>
+    <linearGradient id="rightBlade" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#d8b4fe"/>
+      <stop offset="36%" stop-color="#ff65c2"/>
+      <stop offset="100%" stop-color="#ad146d"/>
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#00e5ff"/>
+      <stop offset="50%" stop-color="#f8fbff"/>
+      <stop offset="100%" stop-color="#ff65c2"/>
+    </linearGradient>
+    <filter id="sparkGlow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Outer dark obsidian squircle tile -->
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#bgGrad)"/>
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#auraGlow)"/>
+
+  <!-- Minimal corner glass reflection & inner recess border -->
+  <rect x="46" y="46" width="420" height="420" rx="88" fill="none" stroke="#859eb2" stroke-opacity="0.10" stroke-width="2"/>
+  <rect x="22" y="22" width="468" height="468" rx="110" fill="none" stroke="url(#rimGrad)" stroke-width="4"/>
+  <path d="M 136 24.5 H 376" stroke="#ffffff" stroke-opacity="0.28" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Asymmetric ring-buffer orbit (clean non-colliding sweep) -->
+  <path d="M 94 278 A 164 164 0 0 1 232 94" fill="none" stroke="#00e5ff" stroke-opacity="0.45" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M 418 234 A 164 164 0 0 1 280 418" fill="none" stroke="#ff65c2" stroke-opacity="0.48" stroke-width="4.5" stroke-linecap="round"/>
+
+  <!-- Split-pane 'A' prism struts (16px split seam down spine) -->
+  <polygon points="247,114 247,204 176,384 114,384 221,114" fill="url(#leftBlade)"/>
+  <polygon points="221,114 231,114 130,384 114,384" fill="#ffffff" fill-opacity="0.32"/>
+
+  <polygon points="265,114 291,114 398,384 336,384 265,204" fill="url(#rightBlade)"/>
+  <polygon points="279,114 291,114 398,384 382,384" fill="#ffffff" fill-opacity="0.18"/>
+
+  <!-- Slope-matched recessed horizon beam inside A cavity (parallel 10px seam to inner blades) -->
+  <polygon points="212,302 300,302 310,328 202,328" fill="#f8fbff" fill-opacity="0.96"/>
+  <rect x="208" y="313" width="96" height="4" rx="2" fill="url(#barGrad)"/>
+
+  <!-- Crisp 4-point Observer starlight spark in upper triangular void -->
+  <g filter="url(#sparkGlow)">
+    <path d="M 256 218 C 258.5 244 264 250 290 252.5 C 264 255 258.5 261 256 287 C 253.5 261 248 255 222 252.5 C 248 250 253.5 244 256 218 Z" fill="#ffffff"/>
+    <circle cx="256" cy="252.5" r="7" fill="#d8fbff"/>
+  </g>
+</svg>

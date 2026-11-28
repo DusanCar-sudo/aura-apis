@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="12%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#111a2d"/>
+      <stop offset="100%" stop-color="#05080f"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00e5ff" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#ff65c2" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="lb" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#e4fcff"/>
+      <stop offset="100%" stop-color="#00b4d8"/>
+    </linearGradient>
+    <linearGradient id="rb" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#d8b4fe"/>
+      <stop offset="100%" stop-color="#ff4db8"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="url(#rim)" stroke-width="1.6"/>
+  <polygon points="30.8,14 30.8,25 22,48 14,48 27.6,14" fill="url(#lb)"/>
+  <polygon points="33.2,14 36.4,14 50,48 42,48 33.2,25" fill="url(#rb)"/>
+  <polygon points="26.4,37.8 37.6,37.8 38.8,41.2 25.2,41.2" fill="#f8fbff"/>
+  <path d="M 32 27 C 32.4 30.4 33 31 36.4 31.4 C 33 31.8 32.4 32.4 32 35.8 C 31.6 32.4 31 31.8 27.6 31.4 C 31 31 31.6 30.4 32 27 Z" fill="#ffffff"/>
+</svg>

@@ -337,7 +337,7 @@ impl Observer {
         }
         if self
             .checked
-            .is_some_and(|checked| checked.elapsed() < Duration::from_secs(1))
+            .is_some_and(|checked| checked.elapsed() < Duration::from_millis(750))
         {
             return;
         }

@@ -1,0 +1,1834 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#04070c">
+  <meta name="color-scheme" content="dark">
+  <title>AURA APIS — Native Rust terminal workspace for shells &amp; coding agents</title>
+  <meta name="description" content="AURA APIS is a native Rust desktop terminal workspace with independent split panes, 10 per-pane palettes, a Unix PTY holder, a JSON-RPC daemon, OSC 7501 agent status, and a model-backed Observer.">
+  <link rel="canonical" href="https://aura-apis.vercel.app/">
+  <link rel="icon" href="site-assets/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AURA APIS">
+  <meta property="og:url" content="https://aura-apis.vercel.app/">
+  <meta property="og:title" content="AURA APIS — One workspace. Every shell &amp; agent.">
+  <meta property="og:description" content="Native GPU desktop terminal, Unix PTY holder, JSON-RPC daemon, scripting CLI, and model-backed Observer written in Rust. MIT licensed.">
+  <meta property="og:image" content="https://aura-apis.vercel.app/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="AURA APIS — Native Rust terminal workspace with Aura Signature and Nord split panes">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="AURA APIS — One workspace. Every shell &amp; agent.">
+  <meta name="twitter:description" content="Native Rust terminal workspace with independent shell panes, per-pane themes, OSC 7501 agent attention, and Observer summaries.">
+  <meta name="twitter:image" content="https://aura-apis.vercel.app/og.jpg">
+  <link rel="preload" href="site-assets/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="site-assets/fonts/geist-mono.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" as="image" href="img/hero-obsidian.webp" fetchpriority="high">
+  <script>document.documentElement.classList.add('js')</script>
+  <style>
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 400 700;
+      font-display: swap;
+      src: url('site-assets/fonts/geist.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist Mono';
+      font-style: normal;
+      font-weight: 400 500;
+      font-display: swap;
+      src: url('site-assets/fonts/geist-mono.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'JetBrains Mono';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('site-assets/fonts/JetBrainsMono-Regular.ttf') format('truetype');
+    }
+
+    /* ── Tokens rooted in crates/aura-app/src/main.rs & Aura Signature ── */
+    :root {
+      --bg: #04070c;
+      --bg-2: #070d16;
+      --card: #0d0c12;
+      --card-2: #121722;
+      --surface: #141c28;
+      --line: rgba(133, 158, 178, .16);
+      --line-2: rgba(133, 158, 178, .32);
+      --text: #fff7fd;
+      --soft: #d2e0ea;
+      --dim: #9db4c7;
+      --mute: #758da2;
+      --cyan: #00e5ff;
+      --magenta: #ff65c2;
+      --crimson: #e4312b;
+      --amber: #ffbc59;
+      --green: #66e5aa;
+      --ink: #07090f;
+      --glass: rgba(7, 11, 18, .64);
+      --sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+      --term: 'JetBrains Mono', 'Geist Mono', ui-monospace, monospace;
+      --wrap: 1240px;
+      --gutter: clamp(18px, 4.5vw, 56px);
+      --r: 24px;
+      --inset: clamp(8px, 1vw, 14px);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+      color-scheme: dark;
+    }
+    @media (pointer: fine) {
+      html { overscroll-behavior: none; }
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 400 17px/1.6 var(--sans);
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: rgba(0, 229, 255, .18);
+      overflow-x: hidden;
+    }
+    img, svg { display: block; max-width: 100%; }
+    a { color: inherit; text-decoration: none; touch-action: manipulation; }
+    button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+    h1, h2, h3, h4, p, ul, ol, figure, dl, dd { margin: 0; }
+    ul, ol { padding: 0; list-style: none; }
+    em { font-style: normal; }
+    code, pre { font-family: var(--mono); }
+    code { font-size: .88em; color: var(--cyan); }
+    ::selection { background: var(--magenta); color: #09060c; }
+    :focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; border-radius: 8px; }
+    section[id] { scroll-margin-top: 84px; }
+    .wrap { width: min(var(--wrap), 100% - var(--gutter) * 2); margin-inline: auto; }
+    .skip {
+      position: absolute; left: 12px; top: -64px; z-index: 200;
+      padding: 10px 18px; background: var(--text); color: var(--ink);
+      border-radius: 999px; font-weight: 600;
+    }
+    .skip:focus { top: 12px; }
+
+    /* ── Type & Shared Chips ── */
+    .h2 {
+      font: 500 clamp(34px, 4.5vw, 60px)/1.04 var(--sans);
+      letter-spacing: -.045em;
+      text-wrap: balance;
+    }
+    .h2 em, h1 em {
+      background: linear-gradient(120deg, var(--text) 15%, var(--magenta) 58%, var(--cyan) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .lede {
+      font-size: clamp(16.5px, 1.3vw, 18.5px);
+      color: var(--dim);
+      max-width: 40em;
+      text-wrap: pretty;
+    }
+    .chip {
+      display: inline-flex; align-items: center; gap: 9px;
+      padding: 7px 14px;
+      border: 1px solid var(--line-2);
+      border-radius: 999px;
+      background: var(--glass);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      font: 500 12.5px/1.2 var(--mono);
+      letter-spacing: .04em;
+      color: var(--soft);
+    }
+    .chip-magenta {
+      border-color: rgba(255, 101, 194, .42);
+      color: #ffd8ef;
+      background: rgba(255, 101, 194, .09);
+    }
+    .chip-cyan {
+      border-color: rgba(0, 229, 255, .38);
+      color: #c8f9ff;
+      background: rgba(0, 229, 255, .08);
+    }
+    .stripes { width: 20px; height: 14px; flex: none; }
+
+    /* ── Pills & Buttons ── */
+    .pill {
+      display: inline-flex; align-items: center; gap: 14px;
+      min-height: 52px; padding: 5px 5px 5px 22px;
+      border-radius: 999px;
+      font: 600 15px/1 var(--sans);
+      letter-spacing: -.01em;
+      transition: transform .22s ease, background-color .22s ease, border-color .22s ease;
+    }
+    .pill:hover { transform: translateY(-2px); }
+    .pill .knob {
+      display: grid; place-items: center;
+      width: 42px; height: 42px; border-radius: 50%;
+      transition: transform .25s ease;
+    }
+    .pill:hover .knob { transform: translateX(2px); }
+    .pill .knob svg {
+      width: 17px; height: 17px; fill: none; stroke: currentColor;
+      stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+    }
+    .pill-light {
+      background: var(--text); color: var(--ink);
+      box-shadow: 0 12px 32px -12px rgba(255, 101, 194, .45);
+    }
+    .pill-light .knob { background: var(--ink); color: var(--text); }
+    .pill-light:hover { background: #ffffff; }
+    .pill-glass {
+      border: 1px solid var(--line-2);
+      background: rgba(13, 12, 18, .66);
+      -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+      color: var(--text);
+    }
+    .pill-glass .knob { background: var(--cyan); color: var(--ink); }
+    .pill-glass:hover { border-color: rgba(0, 229, 255, .6); background: rgba(18, 25, 38, .85); }
+    .ghost {
+      display: inline-flex; align-items: center; gap: 8px;
+      min-height: 52px; padding: 0 22px;
+      border-radius: 999px;
+      border: 1px solid var(--line-2);
+      background: rgba(7, 13, 22, .52);
+      -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+      font: 600 15px/1 var(--sans); color: var(--text);
+      transition: border-color .2s ease, background-color .2s ease;
+    }
+    .ghost:hover { border-color: var(--magenta); background: rgba(255, 101, 194, .09); }
+
+    /* ── Floating Nav ── */
+    .nav {
+      position: fixed; z-index: 60;
+      top: calc(var(--inset) + 10px); left: 0; right: 0;
+      padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+      pointer-events: none;
+    }
+    .nav-in {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      width: min(1320px, 100% - var(--gutter) * 2 - var(--inset) * 2 + 12px);
+      margin: 0 auto;
+    }
+    .nav-in > * { pointer-events: auto; }
+    .brand {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 6px 14px 6px 8px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      font: 600 15px/1 var(--sans);
+      letter-spacing: -.02em;
+      transition: background-color .25s ease, border-color .25s ease;
+    }
+    .brand-badge {
+      display: grid; place-items: center;
+      width: 30px; height: 30px; border-radius: 9px;
+      background: #0d0c12; border: 1px solid rgba(255, 101, 194, .4);
+      overflow: hidden;
+    }
+    .brand-badge svg { width: 22px; height: 22px; }
+    .brand small {
+      padding: 3px 7px; border-radius: 999px;
+      background: rgba(0, 229, 255, .12);
+      border: 1px solid rgba(0, 229, 255, .3);
+      font: 500 11px/1 var(--mono); color: var(--cyan);
+    }
+    .links {
+      display: flex; align-items: center; gap: 2px;
+      padding: 4px;
+      border: 1px solid var(--line-2); border-radius: 999px;
+      background: var(--glass);
+      -webkit-backdrop-filter: blur(14px) saturate(1.25);
+      backdrop-filter: blur(14px) saturate(1.25);
+      font: 500 13.5px/1 var(--sans);
+    }
+    .links a {
+      padding: 10px 14px; border-radius: 999px; color: var(--soft);
+      transition: background-color .18s ease, color .18s ease;
+    }
+    .links a:hover { background: rgba(255, 247, 253, .1); color: var(--text); }
+    .nav .pill { min-height: 44px; padding: 4px 4px 4px 16px; font-size: 13.5px; }
+    .nav .pill .knob { width: 36px; height: 36px; }
+    .nav.scrolled .brand {
+      background: var(--glass); border-color: var(--line-2);
+      -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    }
+
+    /* ── Hero ── */
+    .hero { padding: var(--inset); }
+    .hero-frame {
+      position: relative; display: grid;
+      min-height: calc(100svh - var(--inset) * 2);
+      border-radius: var(--r);
+      border: 1px solid var(--line);
+      overflow: hidden; isolation: isolate;
+      background: #04070c;
+    }
+    .hero-bg, .hero-bg img { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .hero-bg img {
+      object-fit: cover; object-position: 50% 60%;
+      transform-origin: 50% 65%;
+      animation: breathe 36s ease-in-out infinite alternate;
+    }
+    @keyframes breathe {
+      from { transform: scale(1.01); }
+      to { transform: scale(1.07) translateY(-1%); }
+    }
+    .hero-frame::after {
+      content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+      background:
+        radial-gradient(56% 36% at 50% 42%, rgba(4, 7, 12, .52), transparent 76%),
+        linear-gradient(180deg, rgba(4, 7, 12, .55) 0%, rgba(4, 7, 12, .25) 30%, rgba(4, 7, 12, .38) 65%, rgba(4, 7, 12, .9) 100%);
+    }
+    .hero-in {
+      position: relative; z-index: 2; align-self: center;
+      display: grid; justify-items: center; gap: 22px;
+      padding: clamp(104px, 14vh, 146px) var(--gutter) clamp(100px, 12vh, 136px);
+      text-align: center;
+    }
+    .hero-logo {
+      width: clamp(132px, 16vw, 186px);
+      padding: 8px 14px 10px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 101, 194, .32);
+      background: rgba(13, 12, 18, .86);
+      box-shadow: 0 22px 60px -18px rgba(0, 0, 0, .85), 0 0 0 1px rgba(0, 229, 255, .12);
+    }
+    .hero-logo img { width: 100%; height: auto; }
+    .hero h1 {
+      font: 500 clamp(42px, 6.8vw, 98px)/.98 var(--sans);
+      letter-spacing: -.055em;
+      text-shadow: 0 4px 44px rgba(4, 7, 12, .75);
+      text-wrap: balance;
+    }
+    .hero-in > p {
+      max-width: 39em;
+      font-size: clamp(16.5px, 1.3vw, 19px);
+      color: rgba(235, 243, 250, .88);
+      text-shadow: 0 2px 18px rgba(4, 7, 12, .9);
+      text-wrap: pretty;
+    }
+    .hero .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 6px; }
+    .facts {
+      position: absolute; z-index: 2; left: 0; right: 0; bottom: clamp(18px, 2.8vh, 28px);
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px;
+      padding-inline: 20px;
+      font: 400 12.5px/1.3 var(--mono);
+      color: rgba(210, 224, 234, .82); letter-spacing: .03em;
+    }
+    .facts li + li::before {
+      content: ''; display: inline-block; width: 4px; height: 4px;
+      margin: 0 22px 2px -12px; border-radius: 50%;
+      background: var(--cyan); vertical-align: middle;
+    }
+
+    /* ── Overview: rules + numbers ── */
+    .intro { padding: clamp(84px, 10vw, 138px) 0; }
+    .intro-grid {
+      display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+      gap: clamp(36px, 6vw, 92px); align-items: stretch;
+    }
+    .intro-copy { display: flex; flex-direction: column; gap: 24px; }
+    .inline-img {
+      display: inline-block; width: 1.55em; height: .98em;
+      margin: 0 .1em; border-radius: .28em; object-fit: cover;
+      border: 1px solid var(--line-2); vertical-align: -.14em;
+    }
+    .stats {
+      display: grid; grid-template-columns: repeat(4, auto);
+      justify-content: start; gap: 24px clamp(22px, 3.2vw, 44px);
+      margin-top: auto; padding-top: 28px;
+    }
+    .stats li { display: grid; gap: 6px; }
+    .stats b {
+      font: 500 clamp(38px, 4.2vw, 58px)/1 var(--sans);
+      letter-spacing: -.05em; color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .stats span { font-size: 14px; color: var(--dim); }
+    .modes { display: grid; gap: 14px; align-content: center; }
+    .mode {
+      display: grid; gap: 10px; padding: 26px 28px 24px;
+      border-radius: 22px; background: var(--card-2);
+      border: 1px solid var(--line);
+    }
+    .mode:nth-child(2) {
+      background: var(--text); color: var(--ink);
+      border-color: transparent; transform: translateX(-22px);
+    }
+    .mode:nth-child(3) { transform: translateX(10px); }
+    .mode h3 { font: 500 clamp(22px, 2vw, 28px)/1.12 var(--sans); letter-spacing: -.035em; }
+    .mode p { color: var(--dim); font-size: 15.5px; line-height: 1.55; max-width: 36em; }
+    .mode:nth-child(2) p { color: #2d3748; }
+    .mode:nth-child(2) code { color: #9c145f; }
+    .mode small {
+      margin-top: 6px; font: 500 12px/1 var(--mono);
+      letter-spacing: .05em; color: var(--cyan);
+    }
+    .mode:nth-child(2) small { color: #9c145f; }
+
+    /* ── Sticky Live Workspace Tour ── */
+    .tour-sec { padding: clamp(50px, 7vw, 100px) 0 0; }
+    .sec-head {
+      display: grid; gap: 18px; max-width: 780px;
+      margin-bottom: clamp(36px, 5vw, 64px);
+    }
+    .tour {
+      display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+      gap: clamp(32px, 5vw, 76px);
+    }
+    .stage {
+      position: sticky; top: 0; height: 100vh;
+      display: grid; place-items: center; padding: 84px 0 28px;
+    }
+    .stage-card {
+      position: relative; display: grid; place-items: center;
+      width: 100%; height: 100%; max-height: 700px;
+      border-radius: var(--r); border: 1px solid var(--line);
+      overflow: hidden; isolation: isolate; background: var(--card);
+    }
+    .stage-card > img {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; object-position: 50% 50%; z-index: -1;
+      opacity: .52;
+    }
+    .stage-card::after {
+      content: ''; position: absolute; inset: 0; z-index: -1;
+      background: linear-gradient(180deg, rgba(4, 7, 12, .25), rgba(4, 7, 12, .72));
+    }
+    .mons { position: relative; display: grid; width: calc(100% - 48px); max-width: 720px; }
+    .mon {
+      grid-area: 1 / 1; align-self: center; overflow: hidden;
+      border-radius: 14px; border: 1px solid rgba(255, 101, 194, .34);
+      background: #0d0c12;
+      box-shadow: 0 36px 80px -24px rgba(0, 0, 0, .92);
+      opacity: 0; pointer-events: none; transition: opacity .45s ease;
+    }
+    .mon.on { opacity: 1; pointer-events: auto; }
+    .mon img { width: 100%; height: auto; }
+    .tour-count {
+      position: absolute; left: 22px; right: 22px; bottom: 18px;
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      font: 500 12px/1 var(--mono); letter-spacing: .08em; color: var(--soft);
+      font-variant-numeric: tabular-nums;
+    }
+    .tour-count b { color: var(--cyan); font-weight: 500; }
+    .tour-bar { display: flex; gap: 6px; }
+    .tour-bar button {
+      width: 24px; height: 4px; padding: 0; border: 0; border-radius: 2px;
+      background: rgba(210, 224, 234, .28);
+      transition: background-color .25s ease, width .25s ease;
+    }
+    .tour-bar button.on { background: var(--magenta); width: 38px; }
+    .chapters { padding: 12vh 0 8vh; }
+    .chapter {
+      min-height: 58vh; display: flex; flex-direction: column;
+      justify-content: center; gap: 16px; padding: 24px 0;
+      transition: opacity .35s ease;
+    }
+    .js .chapter { opacity: .66; }
+    .js .chapter.on { opacity: 1; }
+    .chapter h3 {
+      font: 500 clamp(28px, 3vw, 42px)/1.07 var(--sans);
+      letter-spacing: -.04em; max-width: 16ch;
+    }
+    .chapter h3 em { color: var(--cyan); }
+    .chapter p { color: var(--dim); max-width: 42ch; }
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tags li {
+      padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 999px;
+      font: 400 12px/1.3 var(--mono); color: var(--soft);
+      background: rgba(13, 12, 18, .55);
+    }
+    .full {
+      align-self: flex-start; font: 400 13px/1.5 var(--mono);
+      color: var(--cyan); border-bottom: 1px solid rgba(0, 229, 255, .42);
+    }
+    .full:hover { border-color: var(--cyan); }
+    .ch-shot { display: none; }
+
+    /* ── Interactive Per-Pane Theme Switcher ── */
+    .themes-sec { padding: clamp(80px, 10vw, 136px) 0; }
+    .theme-grid {
+      display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr);
+      gap: clamp(28px, 5vw, 64px); align-items: start;
+    }
+    .palette-panel {
+      display: grid; gap: 20px; padding: 26px;
+      border-radius: var(--r); background: var(--card);
+      border: 1px solid var(--line);
+    }
+    .palette-photo {
+      position: relative; aspect-ratio: 16 / 9; border-radius: 16px;
+      overflow: hidden; border: 1px solid var(--line);
+    }
+    .palette-photo img { width: 100%; height: 100%; object-fit: cover; }
+    .palette-photo .chip { position: absolute; left: 12px; top: 12px; }
+    .swatches {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .sw {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: 12px;
+      border: 1px solid var(--line); background: var(--bg-2);
+      text-align: left; font: 500 13px/1.2 var(--sans);
+      transition: border-color .18s ease, background-color .18s ease, transform .18s ease;
+    }
+    .sw:hover { border-color: var(--line-2); transform: translateY(-1px); }
+    .sw.on { border-color: var(--cyan); background: rgba(0, 229, 255, .08); }
+    .sw-dot {
+      width: 22px; height: 22px; border-radius: 6px; flex: none;
+      border: 2px solid currentColor;
+    }
+    .sw-meta { min-width: 0; display: grid; gap: 2px; }
+    .sw-meta strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+    .sw-meta small { font: 400 11px/1 var(--mono); color: var(--mute); }
+    .combo-row {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-top: 8px; border-top: 1px solid var(--line);
+    }
+    .combo-btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 9px 14px; border-radius: 999px;
+      border: 1px solid var(--line-2); background: var(--surface);
+      font: 500 12.5px/1 var(--mono); color: var(--soft);
+      transition: border-color .2s ease, background-color .2s ease;
+    }
+    .combo-btn[aria-pressed="true"] {
+      border-color: var(--magenta); background: rgba(255, 101, 194, .14); color: var(--text);
+    }
+    .theme-preview {
+      border-radius: var(--r); border: 1px solid var(--line-2);
+      background: #04070c; overflow: hidden;
+      box-shadow: 0 36px 80px -30px rgba(0, 0, 0, .9);
+    }
+    .tp-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 16px; border-bottom: 1px solid var(--line);
+      background: #0a0f17; font: 500 12px/1 var(--mono); color: var(--dim);
+    }
+    .tp-tabs { display: flex; gap: 8px; }
+    .tp-tab {
+      padding: 5px 11px; border-radius: 6px; border: 1px solid var(--line);
+      font: 500 12px/1 var(--sans);
+      transition: background-color .2s ease, color .2s ease, border-color .2s ease;
+    }
+    .tp-body {
+      position: relative; display: grid; grid-template-columns: 1.12fr .88fr;
+      gap: 12px; padding: 14px; min-height: 390px;
+      background: #04070c;
+    }
+    .tp-wall {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; opacity: 0; transition: opacity .3s ease;
+      pointer-events: none;
+    }
+    .tp-wall.on { opacity: .28; }
+    .tp-pane {
+      position: relative; z-index: 1;
+      display: flex; flex-direction: column; gap: 10px;
+      padding: 14px; border-radius: 10px;
+      border: 2px solid var(--magenta);
+      background: #0d0c12; color: #fff7fd;
+      font: 400 12.5px/1.65 var(--term);
+      transition: background-color .22s ease, color .22s ease, border-color .22s ease;
+    }
+    .tp-pane.secondary {
+      border-width: 1px;
+      border-color: #88c0d0; background: #2e3440; color: #eceff4;
+    }
+    .tp-head {
+      display: flex; align-items: center; gap: 8px;
+      padding-bottom: 8px; border-bottom: 1px solid rgba(133, 158, 178, .22);
+      font-family: var(--sans); font-size: 12px;
+    }
+    .tp-label {
+      padding: 3px 8px; border-radius: 5px; font-weight: 600;
+      transition: background-color .2s ease, color .2s ease;
+    }
+    .tp-code { white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+    .tp-foot {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line);
+      background: #070d16; font: 400 12px/1.4 var(--mono); color: var(--mute);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ── One Glance: Rail & Split Anatomy ── */
+    .glance-sec { padding: clamp(40px, 6vw, 80px) 0 0; }
+    .glance {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px; align-items: start;
+    }
+    .gl {
+      display: grid; gap: 20px; padding: 12px 12px 24px;
+      border-radius: var(--r); background: var(--card); border: 1px solid var(--line);
+    }
+    .gl-img {
+      display: grid; place-items: center; overflow: hidden;
+      border-radius: 16px; border: 1px solid var(--line); background: #0d0c12;
+      min-height: 290px;
+    }
+    .gl-img img { width: auto; max-width: 100%; max-height: 340px; height: auto; }
+    .gl-body { display: grid; gap: 8px; padding: 0 10px; }
+    .gl h3 { font: 500 clamp(21px, 1.9vw, 26px)/1.12 var(--sans); letter-spacing: -.035em; }
+    .gl h3 em { color: var(--magenta); }
+    .gl p { color: var(--dim); font-size: 15px; line-height: 1.55; }
+
+    /* ── 5-Crate Architecture ── */
+    .arch-sec { padding: clamp(80px, 10vw, 136px) 0; }
+    .arch-banner {
+      position: relative; display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+      gap: clamp(28px, 4vw, 60px); align-items: center;
+      padding: clamp(26px, 4vw, 48px);
+      border-radius: calc(var(--r) + 4px); border: 1px solid var(--line);
+      overflow: hidden; isolation: isolate; background: var(--bg-2);
+      margin-bottom: 24px;
+    }
+    .arch-banner > img {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; object-position: 62% 50%; z-index: -2; opacity: .55;
+    }
+    .arch-banner::after {
+      content: ''; position: absolute; inset: 0; z-index: -1;
+      background: linear-gradient(95deg, rgba(4, 7, 12, .92) 30%, rgba(4, 7, 12, .72) 100%);
+    }
+    .diagram {
+      display: flex; align-items: center; gap: 0;
+      padding: 18px; border: 1px dashed var(--line-2); border-radius: 18px;
+      background: rgba(7, 13, 22, .76);
+      -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    }
+    .node {
+      flex: none; display: grid; gap: 4px; justify-items: center;
+      min-width: 98px; padding: 13px 10px;
+      border: 1px solid var(--line-2); border-radius: 14px;
+      background: var(--card-2); text-align: center;
+    }
+    .node svg {
+      width: 26px; height: 26px; fill: none; stroke: var(--text);
+      stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+    }
+    .node.cyan svg { stroke: var(--cyan); }
+    .node.mag svg { stroke: var(--magenta); }
+    .node b { font: 600 13px/1.2 var(--sans); }
+    .node small { font: 400 11px/1.3 var(--mono); color: var(--mute); }
+    .wire { position: relative; flex: 1; min-width: 96px; height: 28px; }
+    .wire::before {
+      content: ''; position: absolute; left: 0; right: 0; top: 50%;
+      height: 2px; margin-top: -1px;
+      background: repeating-linear-gradient(90deg, var(--cyan) 0 7px, transparent 7px 14px);
+      background-size: 14px 2px; animation: wire 1s linear infinite;
+    }
+    .wire span {
+      position: absolute; left: 50%; top: -15px; transform: translateX(-50%);
+      padding: 0 6px; background: rgba(7, 13, 22, .9);
+      font: 400 10.5px/1.2 var(--mono); color: var(--cyan); white-space: nowrap;
+    }
+    @keyframes wire { to { background-position: 14px 0; } }
+    .crates {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .crate {
+      display: flex; flex-direction: column; gap: 10px;
+      padding: 22px 20px; border-radius: 18px;
+      background: var(--card); border: 1px solid var(--line);
+      transition: border-color .2s ease, transform .2s ease;
+    }
+    .crate:hover { border-color: var(--cyan); transform: translateY(-2px); }
+    .crate.reserved { border-style: dashed; opacity: .88; }
+    .crate .tag {
+      font: 500 11px/1 var(--mono); letter-spacing: .08em;
+      text-transform: uppercase; color: var(--magenta);
+    }
+    .crate h3 { font: 600 18px/1.2 var(--mono); letter-spacing: -.02em; color: var(--text); }
+    .crate p { font-size: 14px; line-height: 1.55; color: var(--dim); }
+    .crate small { margin-top: auto; padding-top: 8px; font: 400 11.5px/1.3 var(--mono); color: var(--mute); }
+
+    /* ── Observer & CLI Control ── */
+    .run-sec { padding: clamp(20px, 4vw, 60px) 0 clamp(70px, 9vw, 120px); }
+    .runtimes { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .rt {
+      display: flex; flex-direction: column; gap: 20px;
+      padding: 26px; border-radius: var(--r);
+      background: var(--card); border: 1px solid var(--line);
+    }
+    .rt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .rt h3 { font: 500 clamp(23px, 2.2vw, 30px)/1.12 var(--sans); letter-spacing: -.035em; }
+    .rt h3 em { color: var(--cyan); }
+    .presets { display: flex; flex-wrap: wrap; gap: 7px; }
+    .preset-btn {
+      padding: 7px 12px; border-radius: 999px;
+      border: 1px solid var(--line-2); background: var(--bg-2);
+      font: 500 12px/1 var(--mono); color: var(--soft);
+      transition: border-color .18s ease, background-color .18s ease, color .18s ease;
+    }
+    .preset-btn:hover { border-color: var(--cyan); }
+    .preset-btn.on {
+      border-color: var(--green); background: rgba(102, 229, 170, .14); color: var(--green);
+    }
+    .preset-btn.cli-on {
+      border-color: var(--cyan); background: rgba(0, 229, 255, .14); color: var(--cyan);
+    }
+    .spec-box {
+      display: grid; gap: 12px; padding: 18px;
+      border-radius: 16px; border: 1px solid var(--line);
+      background: #06090f;
+    }
+    .spec-dl {
+      display: grid; grid-template-columns: auto 1fr; gap: 8px 16px;
+      font: 400 13px/1.5 var(--mono);
+    }
+    .spec-dl dt { color: var(--mute); }
+    .spec-dl dd { color: var(--soft); word-break: break-word; }
+    .pre-wrap { display: grid; gap: 8px; }
+    .pre-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .pre-head span.label { font: 500 12px/1 var(--mono); color: var(--mute); }
+    pre {
+      margin: 0; padding: 16px 18px; overflow-x: auto;
+      border: 1px solid var(--line); border-radius: 14px;
+      background: #04070c; font: 400 13px/1.7 var(--term); color: var(--soft);
+    }
+    pre .c { color: var(--mute); }
+    pre .k { color: var(--cyan); }
+    pre .g { color: var(--green); }
+    pre .m { color: var(--magenta); }
+    pre .a { color: var(--amber); }
+    .copy {
+      display: inline-flex; align-items: center; gap: 7px;
+      min-height: 34px; padding: 0 14px;
+      border: 1px solid var(--line-2); border-radius: 999px;
+      background: transparent; font: 500 12px/1 var(--mono); color: var(--soft);
+      transition: color .2s ease, border-color .2s ease, background-color .2s ease;
+    }
+    .copy:hover { color: var(--text); border-color: var(--text); }
+    .copy.done { color: var(--ink); background: var(--cyan); border-color: var(--cyan); }
+    .copy svg {
+      width: 14px; height: 14px; fill: none; stroke: currentColor;
+      stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+    }
+    .rt-foot { margin-top: auto; font: 400 13px/1.55 var(--mono); color: var(--mute); }
+
+    /* ── Details Horizontal Carousel ── */
+    .more {
+      position: relative; margin: 0 var(--inset);
+      padding: clamp(72px, 8.5vw, 120px) 0;
+      border-radius: var(--r); border: 1px solid var(--line);
+      background: #0a0d14; overflow: hidden; isolation: isolate;
+    }
+    .more-in {
+      display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+      gap: clamp(28px, 4vw, 60px);
+      padding-left: max(var(--gutter), (100% - var(--wrap)) / 2);
+    }
+    .more-head { display: flex; flex-direction: column; gap: 18px; }
+    .count {
+      font: 500 clamp(40px, 4.2vw, 56px)/1 var(--sans);
+      letter-spacing: -.05em; margin-top: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+    .count span { font-size: .45em; letter-spacing: -.02em; color: var(--mute); }
+    .arrows { display: flex; gap: 10px; margin-top: auto; padding-top: 12px; }
+    .arrows button {
+      display: grid; place-items: center; width: 48px; height: 48px;
+      border-radius: 50%; border: 1px solid var(--line-2);
+      background: var(--card-2); color: var(--text);
+      transition: transform .2s ease, border-color .2s ease, opacity .2s ease;
+    }
+    .arrows button:hover:not(:disabled) { transform: scale(1.06); border-color: var(--cyan); }
+    .arrows button:disabled { opacity: .35; cursor: default; }
+    .arrows svg {
+      width: 19px; height: 19px; fill: none; stroke: currentColor;
+      stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+    }
+    .rail {
+      --cw: clamp(255px, 24vw, 315px);
+      overflow-x: auto; scroll-snap-type: x mandatory;
+      scrollbar-width: none; padding: 6px 0 10px;
+      border-radius: 22px 0 0 22px;
+    }
+    .rail::-webkit-scrollbar { display: none; }
+    .fcards {
+      display: grid; grid-auto-flow: column; grid-auto-columns: var(--cw);
+      gap: 16px; width: max-content;
+      padding-right: max(var(--gutter), calc(100% - var(--cw)));
+    }
+    .fcard {
+      position: relative; display: flex; flex-direction: column;
+      justify-content: flex-end; gap: 8px; aspect-ratio: 3 / 4;
+      padding: 22px; border-radius: 22px; overflow: hidden;
+      isolation: isolate; border: 1px solid var(--line);
+      background: #0d0c12; scroll-snap-align: start;
+    }
+    .fcard img {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; z-index: -2; transition: transform .7s ease;
+    }
+    .fcard:hover img { transform: scale(1.05); }
+    .fcard::after {
+      content: ''; position: absolute; inset: 0; z-index: -1;
+      background: linear-gradient(180deg, rgba(4, 7, 12, .14) 12%, rgba(4, 7, 12, .6) 52%, rgba(4, 7, 12, .95) 100%);
+    }
+    .fcard .chip { position: absolute; left: 16px; top: 16px; }
+    .fcard h3 { font: 500 23px/1.12 var(--sans); letter-spacing: -.03em; }
+    .fcard p { font-size: 14.5px; line-height: 1.5; color: var(--soft); }
+
+    /* ── Install & Honest Roadmap ── */
+    .dl-sec { padding: clamp(80px, 10vw, 136px) 0; }
+    .dl-card {
+      display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+      gap: clamp(28px, 4.5vw, 60px); padding: clamp(24px, 4vw, 48px);
+      border-radius: calc(var(--r) + 4px); border: 1px solid var(--line-2);
+      background: linear-gradient(155deg, rgba(13, 12, 18, .96), rgba(7, 13, 22, .96));
+    }
+    .dl-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .dl-tab {
+      padding: 9px 15px; border-radius: 999px;
+      border: 1px solid var(--line-2); background: rgba(7, 13, 22, .7);
+      font: 500 13px/1 var(--sans); color: var(--dim);
+      transition: background-color .18s ease, border-color .18s ease, color .18s ease;
+    }
+    .dl-tab.on { background: var(--text); border-color: var(--text); color: var(--ink); }
+    .roadmap-note {
+      display: grid; gap: 10px; margin-top: 22px; padding: 18px 22px;
+      border: 1px solid var(--line); border-left: 2px solid var(--amber);
+      border-radius: 0 16px 16px 0; background: rgba(255, 188, 89, .05);
+      font-size: 14.5px; line-height: 1.55; color: var(--dim);
+    }
+    .roadmap-note b { color: var(--text); }
+
+    /* ── FAQ ── */
+    .faq-sec { padding: 0 0 clamp(80px, 10vw, 136px); }
+    .faq-grid {
+      display: grid; grid-template-columns: .82fr 1.18fr;
+      gap: clamp(32px, 6vw, 88px);
+    }
+    .faq-grid .h2 { margin-top: 18px; }
+    details { border-bottom: 1px solid var(--line); }
+    details:first-child { border-top: 1px solid var(--line); }
+    summary {
+      display: flex; align-items: center; justify-content: space-between; gap: 20px;
+      padding: 22px 0; list-style: none; cursor: pointer;
+      font: 500 clamp(17.5px, 1.7vw, 20.5px)/1.3 var(--sans); letter-spacing: -.02em;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after {
+      content: '+'; flex: none; display: grid; place-items: center;
+      width: 34px; height: 34px; border-radius: 50%;
+      background: rgba(255, 247, 253, .07);
+      font: 400 20px/1 var(--sans); color: var(--cyan);
+      transition: transform .25s ease, background-color .25s ease;
+    }
+    details[open] summary::after { transform: rotate(45deg); background: rgba(0, 229, 255, .15); }
+    details p { padding: 0 48px 22px 0; color: var(--dim); max-width: 60ch; }
+    details p a { color: var(--cyan); border-bottom: 1px solid rgba(0, 229, 255, .4); }
+
+    /* ── Footer ── */
+    .foot { padding: 0 var(--inset) var(--inset); }
+    .foot-frame {
+      position: relative; display: flex; flex-direction: column; gap: 38px;
+      min-height: 580px; padding: clamp(28px, 4vw, 54px); padding-bottom: 0;
+      border-radius: var(--r); border: 1px solid var(--line);
+      overflow: hidden; isolation: isolate; background: #04070c;
+    }
+    .foot-frame > img {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; object-position: 50% 80%; z-index: -2; opacity: .68;
+    }
+    .foot-frame::after {
+      content: ''; position: absolute; inset: 0; z-index: -1;
+      background: linear-gradient(180deg, rgba(4, 7, 12, .92) 0%, rgba(4, 7, 12, .62) 45%, rgba(4, 7, 12, .45) 75%, rgba(4, 7, 12, .78) 100%);
+    }
+    .foot-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; }
+    .foot-top h2 { font: 500 clamp(28px, 3.2vw, 44px)/1.06 var(--sans); letter-spacing: -.045em; }
+    .foot-top .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+    .foot-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+    .foot-cols h3 {
+      margin-bottom: 14px; font: 500 12px/1 var(--mono);
+      letter-spacing: .1em; text-transform: uppercase; color: var(--mute);
+    }
+    .foot-cols li + li { margin-top: 9px; }
+    .foot-cols a { color: var(--soft); font-size: 14.5px; transition: color .2s ease; }
+    .foot-cols a:hover { color: var(--cyan); }
+    .foot-base {
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+      margin-top: auto; font: 400 12.5px/1.5 var(--mono); color: var(--dim);
+    }
+    .foot-base span:first-child { display: inline-flex; align-items: center; gap: 10px; }
+    .wordmark {
+      margin: 0 -.03em -.18em;
+      font: 600 clamp(44px, 14.5vw, 224px)/1 var(--sans);
+      letter-spacing: -.07em; white-space: nowrap; text-align: center;
+      background: linear-gradient(180deg, #fff7fd 0%, #ffb3e0 40%, #4b3158 78%, rgba(0, 229, 255, .28));
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      user-select: none;
+    }
+
+    /* ── Reveal ── */
+    .js .rv {
+      opacity: 0; transform: translateY(16px);
+      transition: opacity .8s ease, transform .8s cubic-bezier(.2, .7, .2, 1);
+      transition-delay: var(--d, 0s);
+    }
+    .js .rv.in { opacity: 1; transform: none; }
+
+    /* ── Responsive ── */
+    @media (max-width: 1080px) {
+      .crates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 980px) {
+      .links { display: none; }
+      .intro-grid, .theme-grid, .arch-banner, .runtimes, .dl-card, .faq-grid, .foot-top {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .mode:nth-child(2), .mode:nth-child(3) { transform: none; }
+      .glance { grid-template-columns: minmax(0, 1fr); max-width: 460px; }
+      .tour { grid-template-columns: minmax(0, 1fr); }
+      .stage { display: none; }
+      .chapters { padding: 0; }
+      .chapter { min-height: 0; padding: 0 0 56px; opacity: 1 !important; }
+      .chapter h3 { max-width: none; }
+      .ch-shot {
+        display: block; margin-top: 8px; overflow: hidden;
+        border-radius: 16px; border: 1px solid var(--line-2); background: #0d0c12;
+      }
+      .ch-shot img { width: 100%; height: auto; }
+      .more-in { grid-template-columns: minmax(0, 1fr); padding-left: var(--gutter); }
+    }
+    @media (max-width: 680px) {
+      body { font-size: 16px; }
+      .brand small { display: none; }
+      .hero .chip { font-size: 11px; padding: 6px 12px; gap: 7px; }
+      .stats { grid-template-columns: repeat(2, auto); }
+      .tp-body { grid-template-columns: 1fr; }
+      .swatches { grid-template-columns: 1fr; }
+      .crates { grid-template-columns: 1fr; }
+      .diagram { flex-direction: column; gap: 6px; }
+      .wire { width: 28px; min-width: 0; height: 54px; flex: none; }
+      .wire::before {
+        left: 50%; right: auto; top: 0; bottom: 0; width: 2px; height: auto; margin: 0 0 0 -1px;
+        background: repeating-linear-gradient(180deg, var(--cyan) 0 7px, transparent 7px 14px);
+        background-size: 2px 14px; animation-name: wire-v;
+      }
+      .wire span { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+      @keyframes wire-v { to { background-position: 0 14px; } }
+      .facts { display: none; }
+      .rail { --cw: min(80vw, 300px); }
+      .foot-cols { grid-template-columns: 1fr 1fr; }
+      .foot-frame { min-height: 0; }
+      details p { padding-right: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
+      .js .rv { opacity: 1; transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="spark" viewBox="0 0 64 64">
+        <defs>
+          <linearGradient id="sp-bg" x1="12%" y1="6%" x2="88%" y2="94%">
+            <stop offset="0%" stop-color="#111a2d"/>
+            <stop offset="100%" stop-color="#05080f"/>
+          </linearGradient>
+          <linearGradient id="sp-lb" x1="20%" y1="0%" x2="80%" y2="100%">
+            <stop offset="0%" stop-color="#e4fcff"/>
+            <stop offset="100%" stop-color="#00b4d8"/>
+          </linearGradient>
+          <linearGradient id="sp-rb" x1="15%" y1="0%" x2="85%" y2="100%">
+            <stop offset="0%" stop-color="#d8b4fe"/>
+            <stop offset="100%" stop-color="#ff4db8"/>
+          </linearGradient>
+        </defs>
+        <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#sp-bg)"/>
+        <polygon points="30.8,14 30.8,25 22,48 14,48 27.6,14" fill="url(#sp-lb)"/>
+        <polygon points="33.2,14 36.4,14 50,48 42,48 33.2,25" fill="url(#sp-rb)"/>
+        <polygon points="26.4,37.8 37.6,37.8 38.8,41.2 25.2,41.2" fill="#f8fbff"/>
+        <path d="M 32 27 C 32.4 30.4 33 31 36.4 31.4 C 33 31.8 32.4 32.4 32 35.8 C 31.6 32.4 31 31.8 27.6 31.4 C 31 31 31.6 30.4 32 27 Z" fill="#ffffff"/>
+      </symbol>
+      <symbol id="stripes" viewBox="527.4 60 146 100">
+        <path fill="#E4312B" d="M527.402 160L551.402 160L601.402 60L577.402 60Z"/>
+        <path fill="#F8B91E" d="M551.402 160L575.402 160L625.402 60L601.402 60Z"/>
+        <path fill="#2FAE4E" d="M575.402 160L599.402 160L649.402 60L625.402 60Z"/>
+        <path fill="#1AA6E0" d="M599.402 160L623.402 160L673.402 60L649.402 60Z"/>
+      </symbol>
+      <symbol id="arrow-down" viewBox="0 0 24 24"><path d="M12 5v14m0 0l-6-6m6 6l6-6"/></symbol>
+      <symbol id="arrow-right" viewBox="0 0 24 24"><path d="M5 12h14m0 0l-6-6m6 6l-6 6"/></symbol>
+      <symbol id="arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m0 0l6-6m-6 6l6 6"/></symbol>
+      <symbol id="copy-ic" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="nav" id="nav">
+    <div class="nav-in">
+      <a class="brand" href="#top" aria-label="AURA APIS, back to top">
+        <span class="brand-badge"><svg aria-hidden="true"><use href="#spark"/></svg></span>
+        <span>AURA APIS</span>
+        <small>v0.2.0</small>
+      </a>
+      <nav class="links" aria-label="Primary">
+        <a href="#workspace">Workspace</a>
+        <a href="#themes">Themes</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#observer">Observer &amp; CLI</a>
+        <a href="#install">Install</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="pill pill-light" href="https://github.com/DusanCar-sudo/aura-apis" target="_blank" rel="noopener">
+        GitHub
+        <span class="knob"><svg aria-hidden="true"><use href="#arrow-right"/></svg></span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ═════════════ Hero ═════════════ -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero-frame">
+        <picture class="hero-bg">
+          <img src="img/hero-obsidian.webp" width="1376" height="768" alt="" fetchpriority="high">
+        </picture>
+        <div class="hero-in">
+          <span class="chip"><svg class="stripes" aria-hidden="true"><use href="#stripes"/></svg>Rust 1.89 · Native wgpu desktop · MIT</span>
+          <figure class="hero-logo">
+            <img src="site-assets/aura-apis-mark.webp" width="560" height="268" alt="AURA APIS wordmark">
+          </figure>
+          <h1 id="hero-title">One workspace.<br><em>Every shell &amp; agent.</em></h1>
+          <p>A native Rust terminal workspace with independent split panes, per-pane palettes, a Unix PTY holder, a JSON-RPC daemon, and a model-backed Observer that watches coding agents without touching your shell.</p>
+          <div class="cta">
+            <a class="pill pill-glass" href="#install">
+              Run from source
+              <span class="knob"><svg aria-hidden="true"><use href="#arrow-down"/></svg></span>
+            </a>
+            <a class="ghost" href="#workspace">Inspect the live app</a>
+          </div>
+        </div>
+        <ul class="facts" aria-label="At a glance">
+          <li>5 Rust crates</li>
+          <li>10 per-pane palettes</li>
+          <li>2 MiB PTY ring buffer</li>
+          <li>OSC 7501 + Observer</li>
+          <li>Linux &amp; Windows x64</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ═════════════ Overview: rules + numbers ═════════════ -->
+    <section class="intro" id="overview" aria-labelledby="overview-title">
+      <div class="wrap intro-grid">
+        <div class="intro-copy rv">
+          <span class="chip chip-magenta" style="align-self:flex-start">01 · What AURA APIS is</span>
+          <h2 class="h2" id="overview-title">Built for <img class="inline-img" src="img/palette-prisms.webp" width="1200" height="896" alt="" loading="lazy"> live agents, <em>not passive tabs.</em></h2>
+          <p class="lede">Most terminal multiplexers stop at splits, and most GPU terminals ignore what runs inside each shell. AURA APIS pairs an <code>eframe</code> + <code>wgpu</code> desktop workspace with a crash-resilient Unix PTY holder, incremental <code>OSC 7501</code> state tracking, and an optional LLM Observer that turns quiet blocked panes into plain-English notes.</p>
+          <ul class="stats" aria-label="Workspace numbers">
+            <li><b>5</b><span>Rust crates</span></li>
+            <li><b>10</b><span>pane palettes</span></li>
+            <li><b>15</b><span>agent CLIs tracked</span></li>
+            <li><b>2 MiB</b><span>ring buffer / tile</span></li>
+          </ul>
+        </div>
+        <div class="modes rv" style="--d:.1s">
+          <article class="mode">
+            <h3>Holders own the shell</h3>
+            <p>Each CLI tile spawns an <code>aura-holder</code> process owning one PTY with a bounded 2 MiB binary ring and 64 KiB credit-limited reads. Restarting <code>aura-core</code> reconnects to running holders.</p>
+            <small>aura-holder · aura-core</small>
+          </article>
+          <article class="mode">
+            <h3>Every pane wears its own theme</h3>
+            <p>Split horizontally or vertically with draggable dividers, zoom any pane in place, pick from 10 built-in palettes or custom RGB colors, and layer per-pane or workspace wallpapers with opacity control.</p>
+            <small>aura-app · Theme Studio</small>
+          </article>
+          <article class="mode">
+            <h3>Blocked agents surface immediately</h3>
+            <p>A <code>/proc</code> tree scan spots 15 agent CLIs on Linux while incremental <code>OSC 7501</code> parsing updates status. Blocked and Done panes lift straight into the left-rail Attention drawer.</p>
+            <small>OSC 7501 · Active Agents · Observer</small>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ Live App Tour ═════════════ -->
+    <section class="tour-sec" id="workspace" aria-labelledby="tour-title">
+      <div class="wrap">
+        <div class="sec-head rv">
+          <span class="chip chip-cyan" style="justify-self:start">02 · Live workspace tour</span>
+          <h2 class="h2" id="tour-title">Real frames from <em>aura-app.</em></h2>
+          <p class="lede">Unedited captures of the compiled Linux desktop client running real PTYs, Theme Studio, Observer summaries, and TOML keybindings.</p>
+        </div>
+
+        <div class="tour" id="tour">
+          <div class="stage">
+            <div class="stage-card">
+              <img src="img/workspace-backdrop.webp" width="1376" height="768" alt="" loading="lazy">
+              <div class="mons">
+                <figure class="mon on"><img src="shots/workspace.webp" width="1280" height="800" alt="AURA APIS desktop workspace showing Runtime tab with Shell 1 in Aura Signature running apis CLI and cargo test, Shell 2 in Nord running Claude Code waiting on patch approval, Agent Attention showing Shell 2 Blocked, and Active Agents displaying Observer notes."></figure>
+                <figure class="mon"><img src="shots/theme-studio.webp" width="1280" height="800" alt="Theme Studio open above Shell 1 and Shell 2 showing Aura Signature preset, Theme + label combo button, RGB pickers, JetBrains Mono font selector, 13.0 pt size, and pane background image controls."></figure>
+                <figure class="mon"><img src="shots/observer.webp" width="1280" height="800" alt="Observer agent modal dialog with Observer enabled checkbox, Provider dropdown, API key input, endpoint URL, model field, and observer.toml save path."></figure>
+                <figure class="mon"><img src="shots/keybindings.webp" width="1280" height="800" alt="Terminal keybindings and Workspace wallpaper floating windows showing all nine default Ctrl+Shift bindings and keybindings.toml reload path."></figure>
+              </div>
+              <div class="tour-count">
+                <span><b id="tourNow">01</b> / 04</span>
+                <div class="tour-bar" role="tablist" aria-label="Tour screens">
+                  <button type="button" class="on" data-shot="0" aria-label="Show workspace screenshot"></button>
+                  <button type="button" data-shot="1" aria-label="Show Theme Studio screenshot"></button>
+                  <button type="button" data-shot="2" aria-label="Show Observer dialog screenshot"></button>
+                  <button type="button" data-shot="3" aria-label="Show keybindings screenshot"></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="chapters">
+            <article class="chapter on" data-i="0">
+              <span class="chip chip-magenta" style="align-self:flex-start">01 · Split workspace</span>
+              <h3>Independent panes, <em>one attention rail.</em></h3>
+              <p>Start in <code>Runtime</code>, <code>Integration</code>, or <code>Release</code>, or spawn custom tabs with <code>+ New tab</code>. The left rail shifts to match the focused pane’s palette while custom tab colors stay pinned.</p>
+              <ul class="tags"><li>eframe + wgpu</li><li>vt100</li><li>portable-pty</li><li>Drag splits</li></ul>
+              <div class="ch-shot"><img src="shots/workspace.webp" width="1280" height="800" alt="AURA APIS desktop workspace showing dual panes, Agent Attention, and Observer notes." loading="lazy"></div>
+              <a class="full" href="shots/workspace.webp" target="_blank" rel="noopener">Open full size ↗</a>
+            </article>
+
+            <article class="chapter" data-i="1">
+              <span class="chip chip-cyan" style="align-self:flex-start">02 · Theme Studio</span>
+              <h3>Style one tile <em>or pair tab labels.</em></h3>
+              <p>Open <strong>View → Theme Studio</strong> or right-click any tile for <strong>Customize tile</strong>. Pick a preset, tweak background/text/edge RGBA colors, switch between <code>JetBrains Mono</code> and proportional text (9–28 pt), or bind an image behind that pane alone.</p>
+              <ul class="tags"><li>10 palettes</li><li>Theme + label combo</li><li>9–28 pt</li><li>PNG / JPEG / WebP</li></ul>
+              <div class="ch-shot"><img src="shots/theme-studio.webp" width="1280" height="800" alt="AURA APIS Theme Studio panel editing Aura Signature tile styles." loading="lazy"></div>
+              <a class="full" href="shots/theme-studio.webp" target="_blank" rel="noopener">Open full size ↗</a>
+            </article>
+
+            <article class="chapter" data-i="2">
+              <span class="chip" style="align-self:flex-start">03 · Observer agent</span>
+              <h3>Plain-English notes <em>when output pauses.</em></h3>
+              <p>Once an agent pane goes quiet for 5 seconds, Observer hashes the visible screen, calls your chosen model with the terminal tail, and posts one or two crisp sentences—prefixing <code>Needs you:</code> whenever you need to approve or answer.</p>
+              <ul class="tags"><li>Ollama &amp; LM Studio</li><li>Kilo free cloud</li><li>0600 config</li><li>observer.log</li></ul>
+              <div class="ch-shot"><img src="shots/observer.webp" width="1280" height="800" alt="AURA APIS Observer agent modal dialog." loading="lazy"></div>
+              <a class="full" href="shots/observer.webp" target="_blank" rel="noopener">Open full size ↗</a>
+            </article>
+
+            <article class="chapter" data-i="3">
+              <span class="chip" style="align-self:flex-start">04 · Input &amp; keybindings</span>
+              <h3>Real terminal muscle, <em>editable TOML chords.</em></h3>
+              <p>Wheel scroll preserves active text selection. Middle-click, <code>Ctrl+V</code>, and <code>Ctrl+Shift+V</code> paste cleanly while <code>Ctrl+C</code> still interrupts the shell. Drop a file from your file manager to insert its shell-quoted path without auto-running.</p>
+              <ul class="tags"><li>keybindings.toml</li><li>Live reload</li><li>Alt+key Escape</li><li>Safe path drop</li></ul>
+              <div class="ch-shot"><img src="shots/keybindings.webp" width="1280" height="800" alt="AURA APIS Terminal keybindings and Workspace wallpaper windows." loading="lazy"></div>
+              <a class="full" href="shots/keybindings.webp" target="_blank" rel="noopener">Open full size ↗</a>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ Interactive Theme Palette Preview ═════════════ -->
+    <section class="themes-sec" id="themes" aria-labelledby="themes-title">
+      <div class="wrap">
+        <div class="sec-head rv">
+          <span class="chip chip-magenta" style="justify-self:start">03 · Per-pane themes</span>
+          <h2 class="h2" id="themes-title">Ten palettes, <em>isolated per pane.</em></h2>
+          <p class="lede">Aura Signature leads the default workspace (<code>#0d0c12</code> / <code>#ff65c2</code>), while every split pane can carry its own palette, custom RGB override, font size, and background image. Try the real palette values from <code>aura-app</code> below.</p>
+        </div>
+
+        <div class="theme-grid">
+          <div class="palette-panel rv">
+            <div class="palette-photo">
+              <img src="img/palette-prisms.webp" width="1200" height="896" alt="Optical glass prisms tinted cyan, magenta, amber, arctic blue, and emerald on basalt">
+              <span class="chip">Click any palette for Shell 1</span>
+            </div>
+            <div class="swatches" id="paletteList" role="radiogroup" aria-label="Built-in AURA APIS pane palettes"></div>
+            <div class="combo-row">
+              <button type="button" class="combo-btn" id="comboToggle" aria-pressed="true">Theme + label combo: ON</button>
+              <button type="button" class="combo-btn" id="wallToggle" aria-pressed="false">Workspace wallpaper: OFF</button>
+            </div>
+          </div>
+
+          <div class="theme-preview rv" style="--d:.08s" aria-live="polite">
+            <div class="tp-top">
+              <div class="tp-tabs">
+                <span class="tp-tab" id="tpActiveTab" style="background:#ff65c2;color:#000;border-color:#ff65c2">Runtime</span>
+                <span class="tp-tab">Integration</span>
+                <span class="tp-tab">Release</span>
+              </div>
+              <span id="tpHexMeta">#0d0c12 · #fff7fd · #ff65c2</span>
+            </div>
+            <div class="tp-body">
+              <img class="tp-wall" id="tpWall" src="img/workspace-backdrop.webp" width="1376" height="768" alt="" loading="lazy">
+              <div class="tp-pane" id="tpPaneOne">
+                <div class="tp-head">
+                  <span class="tp-label" id="tpLabelOne" style="background:#ff65c2;color:#000">Shell 1</span>
+                  <span id="tpNameOne" style="opacity:.78">Aura Signature</span>
+                </div>
+                <pre class="tp-code" style="border:0;padding:0;background:transparent;color:inherit">$ apis tile list
+[{"id":"t1732701","space":"runtime","tab":"shell"}]
+
+$ cargo test --workspace
+test result: ok. 23 passed; 0 failed</pre>
+              </div>
+              <div class="tp-pane secondary">
+                <div class="tp-head">
+                  <span style="color:#88c0d0;font-weight:600">Shell 2</span>
+                  <span style="color:#9eb3c8">Nord</span>
+                </div>
+                <pre class="tp-code" style="border:0;padding:0;background:transparent;color:inherit">$ claude
+● Bash(cargo test -p aura-cli --test restart)
+  ✓ passed (holder survived restart)
+
+Approve named-pipe edit?
+❯ 1. Yes   2. Show diff</pre>
+              </div>
+            </div>
+            <div class="tp-foot">
+              <span>Label contrast via luminance check (<code>label_text</code>)</span>
+              <span id="tpContrastInfo">WCAG black text on #ff65c2</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ One Glance: Rail Anatomy ═════════════ -->
+    <section class="glance-sec" id="sidebar-rail" aria-labelledby="rail-title">
+      <div class="wrap">
+        <div class="sec-head rv">
+          <span class="chip" style="justify-self:start">04 · One glance</span>
+          <h2 class="h2" id="rail-title">One sidebar tracks <em>tabs, attention &amp; agents.</em></h2>
+          <p class="lede">Real crops from the running left rail and central split canvas—no mockups.</p>
+        </div>
+        <div class="glance">
+          <figure class="gl rv">
+            <div class="gl-img"><img src="shots/rail-tabs.webp" width="240" height="385" alt="Cropped left rail showing the AURA APIS mark, Machine/Space header, Runtime Integration Release tabs, and Shell 2 Blocked in Agent Attention." loading="lazy"></div>
+            <figcaption class="gl-body">
+              <h3>Tabs &amp; <em>attention.</em></h3>
+              <p>Rename tabs, pin custom label colors, or jump straight to any tile reporting <code>Blocked</code> or <code>Done</code> via OSC 7501.</p>
+            </figcaption>
+          </figure>
+          <figure class="gl rv" style="--d:.08s">
+            <div class="gl-img"><img src="shots/rail-observer.webp" width="240" height="360" alt="Cropped lower left rail showing Observer plain-English notes above Active Agents, Observer: ON toggle, and Theme Studio trigger." loading="lazy"></div>
+            <figcaption class="gl-body">
+              <h3>Active agents &amp; <em>Observer.</em></h3>
+              <p>Every pane running an agent CLI or OSC 7501 signal stays listed with its latest 1–2 sentence Observer summary.</p>
+            </figcaption>
+          </figure>
+          <figure class="gl rv" style="--d:.16s">
+            <div class="gl-img"><img src="shots/panes-split.webp" width="1040" height="480" alt="Cropped split panes showing Shell 1 in Aura Signature running cargo test beside Shell 2 in Nord running Claude Code." loading="lazy"></div>
+            <figcaption class="gl-body">
+              <h3>Per-pane <em>independence.</em></h3>
+              <p>Keep tests on <strong>Aura Signature</strong> and an AI coding session on <strong>Nord</strong> side by side, separated by a live draggable split divider.</p>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ 5-Crate Architecture ═════════════ -->
+    <section class="arch-sec" id="architecture" aria-labelledby="arch-title">
+      <div class="wrap">
+        <div class="sec-head rv">
+          <span class="chip chip-cyan" style="justify-self:start">05 · Workspace architecture</span>
+          <h2 class="h2" id="arch-title">Five crates. <em>Clean process boundaries.</em></h2>
+          <p class="lede">The scripting daemon separates PTY ownership from RPC orchestration so daemon restarts reattach cleanly to live shell holders without dropping your 2 MiB output window.</p>
+        </div>
+
+        <div class="arch-banner rv">
+          <img src="img/daemon-layers.webp" width="1376" height="768" alt="" loading="lazy">
+          <div>
+            <span class="chip chip-magenta" style="margin-bottom:16px">Binary-framed Unix IPC</span>
+            <h3 style="font:500 clamp(24px,2.5vw,34px)/1.12 var(--sans);letter-spacing:-.035em;margin-bottom:12px">Daemon restarts never kill your shells.</h3>
+            <p class="lede" style="font-size:15.5px"><code>aura-core</code> listens on <code>$XDG_RUNTIME_DIR/aura-apis/core.sock</code> (<code>0700</code> private runtime dir), dispatches JSON-RPC 2.0 calls, and streams 64 KiB binary chunks from each holder’s <code>pty</code> socket. Under <code>systemd</code>, <code>KillMode=process</code> keeps holders alive across daemon restarts.</p>
+          </div>
+          <div class="diagram" role="img" aria-label="Diagram: apis CLI sends JSON-RPC to aura-core, which communicates with aura-holder over Unix sockets">
+            <div class="node">
+              <svg viewBox="0 0 24 24"><path d="M4 17l6-5-6-5M12 19h8"/></svg>
+              <b>apis CLI</b>
+              <small>JSON-RPC client</small>
+            </div>
+            <div class="wire"><span>core.sock</span></div>
+            <div class="node cyan">
+              <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+              <b>aura-core</b>
+              <small>OSC 7501 + state</small>
+            </div>
+            <div class="wire"><span>64 KiB credit</span></div>
+            <div class="node mag">
+              <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h4M7 14h10"/></svg>
+              <b>aura-holder</b>
+              <small>PTY + 2 MiB ring</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="crates rv">
+          <article class="crate">
+            <span class="tag">Crate 01</span>
+            <h3>aura-holder</h3>
+            <p>Owns one Unix PTY and its child process. Bounds reads to <code>CREDIT = 64 KiB</code> and retains a <code>2 MiB</code> circular buffer.</p>
+            <small>crates/aura-holder</small>
+          </article>
+          <article class="crate">
+            <span class="tag">Crate 02</span>
+            <h3>aura-core</h3>
+            <p>Runs the local JSON-RPC 2.0 daemon, tracks <code>tile.json</code> &amp; <code>agent.json</code>, and runs the incremental OSC 7501 state machine.</p>
+            <small>crates/aura-core</small>
+          </article>
+          <article class="crate">
+            <span class="tag">Crate 03</span>
+            <h3>aura-cli</h3>
+            <p>Ships the <code>apis</code> CLI for creating, resizing, sending input, waiting on agent states, and reading byte offsets.</p>
+            <small>crates/aura-cli (apis)</small>
+          </article>
+          <article class="crate">
+            <span class="tag">Crate 04</span>
+            <h3>aura-app</h3>
+            <p>Native <code>eframe</code> + <code>wgpu</code> GPU workspace with split panes, Theme Studio, <code>/proc</code> agent detection, ConPTY, and Observer.</p>
+            <small>crates/aura-app</small>
+          </article>
+          <article class="crate reserved">
+            <span class="tag">Crate 05 · Reserved</span>
+            <h3>aura-theme</h3>
+            <p>Reserved workspace crate for declarative theme manifests, style resolution, and the upcoming registry client.</p>
+            <small>crates/aura-theme (Phase 1)</small>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ Observer & CLI Inspector ═════════════ -->
+    <section class="run-sec" id="observer" aria-labelledby="obs-title">
+      <div class="wrap">
+        <div class="sec-head rv">
+          <span class="chip" style="justify-self:start">06 · Observer &amp; scripting surface</span>
+          <h2 class="h2" id="obs-title">Local models or cloud presets, <em>plus scriptable tiles.</em></h2>
+          <p class="lede">Switch Observer presets interactively or inspect the exact JSON-RPC commands supported by <code>apis</code>.</p>
+        </div>
+
+        <div class="runtimes">
+          <article class="rt rv">
+            <div class="rt-head">
+              <h3>Observer <em>presets</em></h3>
+              <span class="chip chip-cyan">observer.rs</span>
+            </div>
+            <p style="color:var(--dim);font-size:15px">Once an active agent pane pauses for 5 seconds, Observer sends up to 24,000 trailing visible characters to your chosen endpoint and logs every observation to <code>~/.local/state/aura-apis/observer.log</code>.</p>
+            <div class="presets" id="obsPresets" role="tablist" aria-label="Observer provider presets"></div>
+            <div class="spec-box" aria-live="polite">
+              <dl class="spec-dl">
+                <dt>Provider</dt><dd id="obsName">Ollama</dd>
+                <dt>Format</dt><dd id="obsApi">OpenAI chat/completions</dd>
+                <dt>Endpoint</dt><dd id="obsEndpoint">http://localhost:11434/v1</dd>
+                <dt>Default model</dt><dd id="obsModel">llama3.2</dd>
+                <dt>Network</dt><dd id="obsNet">Local-only (offline, no key required)</dd>
+              </dl>
+            </div>
+            <p class="rt-foot">Settings save to <code>$XDG_CONFIG_HOME/aura-apis/observer.toml</code> with owner-only <code>0600</code> permissions.</p>
+          </article>
+
+          <article class="rt rv" style="--d:.08s">
+            <div class="rt-head">
+              <h3><code>apis</code> <em>CLI &amp; OSC 7501</em></h3>
+              <span class="chip chip-magenta">aura-cli</span>
+            </div>
+            <p style="color:var(--dim);font-size:15px">Automate headless or daemon-managed shells from scripts or agents. Read incremental byte offsets without re-reading the entire 2 MiB buffer.</p>
+            <div class="presets" id="cliTabs" role="tablist" aria-label="CLI command examples"></div>
+            <div class="pre-wrap">
+              <div class="pre-head">
+                <span class="label" id="cliDesc">Machine-readable capability discovery</span>
+                <button class="copy" type="button" data-copy="#cliPre"><svg aria-hidden="true"><use href="#copy-ic"/></svg><span>Copy</span></button>
+              </div>
+              <pre id="cliPre" tabindex="0"></pre>
+            </div>
+            <p class="rt-foot">Tracked Linux <code>/proc</code> programs: <code>aura</code>, <code>claude</code>, <code>codex</code>, <code>gemini</code>, <code>opencode</code>, <code>aider</code>, <code>goose</code>, <code>qwen</code>, <code>iflow</code>, <code>copilot</code>, <code>cursor-agent</code>, <code>droid</code>, <code>kiro</code>, <code>crush</code>, <code>amp</code>.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ Craft & Internals Carousel ═════════════ -->
+    <section class="more" id="details" aria-labelledby="more-title">
+      <div class="more-in">
+        <div class="more-head rv">
+          <span class="chip" style="align-self:flex-start">07 · Under the hood</span>
+          <h2 class="h2" id="more-title">Engineering <em>details.</em></h2>
+          <p class="count" aria-hidden="true"><b id="cnt">01</b><span>/06</span></p>
+          <p class="lede">Small boundaries chosen on purpose so shells, UI frames, and agents stay predictable.</p>
+          <div class="arrows">
+            <button type="button" id="prev" aria-label="Previous detail card" aria-controls="rail"><svg aria-hidden="true"><use href="#arrow-left"/></svg></button>
+            <button type="button" id="next" aria-label="Next detail card" aria-controls="rail"><svg aria-hidden="true"><use href="#arrow-right"/></svg></button>
+          </div>
+        </div>
+        <div class="rail" id="rail" tabindex="0" role="region" aria-label="Six technical details, scroll horizontally">
+          <ul class="fcards">
+            <li class="fcard">
+              <img src="img/card-ring.webp" width="896" height="1200" alt="" decoding="async">
+              <span class="chip">aura-holder</span>
+              <h3>2 MiB ring buffer</h3>
+              <p>Fixed circular retention per tile with <code>64 KiB</code> credit-bounded reads and byte-offset overrun recovery.</p>
+            </li>
+            <li class="fcard">
+              <img src="img/card-ipc.webp" width="896" height="1200" alt="" decoding="async">
+              <span class="chip">aura-core</span>
+              <h3>Framed Unix RPC</h3>
+              <p>4-byte big-endian framed JSON-RPC 2.0 capped at 1 MiB frames inside a verified <code>0700</code> runtime directory.</p>
+            </li>
+            <li class="fcard">
+              <img src="img/card-signal.webp" width="896" height="1200" alt="" decoding="async">
+              <span class="chip">OSC 7501</span>
+              <h3>Fragment-safe parser</h3>
+              <p>Incremental parser handles split escape chunks across reads for <code>working</code>, <code>blocked</code>, <code>done</code>, and <code>idle</code>.</p>
+            </li>
+            <li class="fcard">
+              <img src="img/daemon-layers.webp" width="1376" height="768" alt="" decoding="async">
+              <span class="chip">Active Agents</span>
+              <h3>15 CLIs via /proc</h3>
+              <p>Walks up to six levels below each shell PID once per second on Linux—no shell wrapper required.</p>
+            </li>
+            <li class="fcard">
+              <img src="img/workspace-backdrop.webp" width="1376" height="768" alt="" decoding="async">
+              <span class="chip">Safety</span>
+              <h3>Quote-only drops</h3>
+              <p>Dropping files onto a pane escapes quotes cleanly and never runs anything until you press Enter.</p>
+            </li>
+            <li class="fcard">
+              <img src="img/palette-prisms.webp" width="1200" height="896" alt="" decoding="async">
+              <span class="chip">Cross-platform</span>
+              <h3>Linux + Windows x64</h3>
+              <p>Wayland / X11 on Linux plus DX12 <code>wgpu</code> and ConPTY local Command Prompt panes via NSIS setup on Windows.</p>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ Install & Honest Roadmap ═════════════ -->
+    <section class="dl-sec" id="install" aria-labelledby="dl-title">
+      <div class="wrap">
+        <div class="dl-card rv">
+          <div>
+            <span class="chip chip-cyan" style="margin-bottom:18px">08 · Run &amp; install</span>
+            <h2 class="h2" id="dl-title" style="margin-bottom:18px">Build in Rust. <em>Keep every path honest.</em></h2>
+            <p class="lede" style="font-size:15.5px;margin-bottom:20px">Use Rust 1.89 or newer. Build the full 5-crate workspace to place <code>aura-core</code>, <code>aura-holder</code>, <code>apis</code>, and <code>aura-app</code> side by side, or install the daemon as a user systemd unit on Arch Linux.</p>
+            <div class="roadmap-note">
+              <span><b>Honest scope (v0.2.0):</b> Desktop panes are currently owned by <code>aura-app</code> and close when the window closes, while daemon-managed shells created via <code>apis</code> support separate reattachment.</span>
+              <span><b>Remaining Phase 1:</b> Windows named pipes for <code>aura-core</code>/<code>apis</code>, multiplexed subscriptions, layout ops, Git worktree integration, desktop attachment to daemon, SSH remote panes, per-tile persistence, Theme Studio &amp; Marketplace.</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="dl-tabs" role="tablist" aria-label="Install targets">
+              <button type="button" class="dl-tab on" data-inst="local" role="tab" aria-selected="true">Unix workspace</button>
+              <button type="button" class="dl-tab" data-inst="systemd" role="tab" aria-selected="false">Arch Linux systemd</button>
+              <button type="button" class="dl-tab" data-inst="windows" role="tab" aria-selected="false">Windows x64</button>
+            </div>
+            <div class="pre-wrap">
+              <div class="pre-head">
+                <span class="label" id="instDesc">Build all 5 crates, start daemon, run desktop &amp; CLI</span>
+                <button class="copy" type="button" data-copy="#instPre"><svg aria-hidden="true"><use href="#copy-ic"/></svg><span>Copy</span></button>
+              </div>
+              <pre id="instPre" tabindex="0"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ FAQ ═════════════ -->
+    <section class="faq-sec" id="faq" aria-labelledby="faq-title">
+      <div class="wrap faq-grid">
+        <div class="rv">
+          <span class="chip">09 · Questions</span>
+          <h2 class="h2" id="faq-title">Clear answers, <em>straight from source.</em></h2>
+        </div>
+        <div class="rv" style="--d:.1s">
+          <details name="faq" open>
+            <summary>Does Observer send my terminal data over the internet?</summary>
+            <p>Only if you enable Observer and select a cloud provider (Kilo free cloud, OpenAI, Anthropic, Google Gemini, or a remote Custom URL). Selecting <strong>Ollama</strong> or <strong>LM Studio</strong> keeps requests strictly local on <code>localhost</code>. By default Observer is off.</p>
+          </details>
+          <details name="faq">
+            <summary>How is the Observer API key stored?</summary>
+            <p>Settings and your API key are written to <code>$XDG_CONFIG_HOME/aura-apis/observer.toml</code> (or <code>~/.config/aura-apis/observer.toml</code>) with <code>0600</code> owner-only file permissions on Unix. Observation summaries append to <code>observer.log</code> in your XDG state directory.</p>
+          </details>
+          <details name="faq">
+            <summary>Do desktop panes survive closing the app?</summary>
+            <p>Not yet. Today, desktop shells inside <code>aura-app</code> are owned by the desktop window and exit when it closes. Daemon-managed shells created via <code>apis tile create</code> live inside <code>aura-holder</code> and survive daemon restarts within your user session. Attaching the desktop GUI to the daemon is on the Phase 1 roadmap.</p>
+          </details>
+          <details name="faq">
+            <summary>What works on Windows x64 today?</summary>
+            <p><code>aura-app</code> (packaged as <code>AURA-APIS.exe</code> via <code>packaging/windows/aura-apis.nsi</code>) runs native DX12 <code>wgpu</code> rendering and local Command Prompt panes via ConPTY, including themes, wallpapers, Observer, and keybindings. Linux <code>/proc</code> agent tree auto-detection and the Unix-socket <code>apis</code> CLI are Linux/Unix-only until Windows named pipes land.</p>
+          </details>
+          <details name="faq">
+            <summary>What licenses apply?</summary>
+            <p>AURA APIS is <a href="https://github.com/DusanCar-sudo/aura-apis/blob/main/LICENSE" target="_blank" rel="noopener">MIT licensed</a>. The bundled <code>JetBrains Mono</code> font is distributed under the <a href="https://github.com/DusanCar-sudo/aura-apis/blob/main/crates/aura-app/assets/JetBrainsMono-OFL.txt" target="_blank" rel="noopener">SIL Open Font License</a>.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-frame">
+      <img src="img/footer-ridge.webp" width="1376" height="768" alt="" loading="lazy">
+      <div class="foot-top">
+        <div>
+          <h2>One workspace.<br><em>Every shell &amp; agent.</em></h2>
+          <div class="actions">
+            <a class="pill pill-light" href="#install">
+              Build from source
+              <span class="knob"><svg aria-hidden="true"><use href="#arrow-down"/></svg></span>
+            </a>
+            <a class="ghost" href="https://github.com/DusanCar-sudo/aura-apis" target="_blank" rel="noopener">DusanCar-sudo/aura-apis ↗</a>
+          </div>
+        </div>
+        <nav class="foot-cols" aria-label="Footer">
+          <div>
+            <h3>Workspace</h3>
+            <ul>
+              <li><a href="#workspace">Live tour</a></li>
+              <li><a href="#themes">Per-pane themes</a></li>
+              <li><a href="#sidebar-rail">Rail &amp; attention</a></li>
+              <li><a href="#observer">Observer presets</a></li>
+            </ul>
+          </div>
+          <div>
+            <h3>System</h3>
+            <ul>
+              <li><a href="#architecture">5 crates</a></li>
+              <li><a href="#details">Internals</a></li>
+              <li><a href="#install">Build &amp; systemd</a></li>
+              <li><a href="#faq">FAQ</a></li>
+            </ul>
+          </div>
+          <div>
+            <h3>Repository</h3>
+            <ul>
+              <li><a href="https://github.com/DusanCar-sudo/aura-apis" target="_blank" rel="noopener">GitHub</a></li>
+              <li><a href="https://github.com/DusanCar-sudo/aura-apis#readme" target="_blank" rel="noopener">README</a></li>
+              <li><a href="https://github.com/DusanCar-sudo/aura-apis/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a></li>
+            </ul>
+          </div>
+        </nav>
+      </div>
+      <div class="foot-base">
+        <span><svg class="stripes" aria-hidden="true"><use href="#stripes"/></svg>© AURA APIS v0.2.0 · MIT License</span>
+        <span>Built by Dušan Milosavljević</span>
+      </div>
+      <p class="wordmark" aria-hidden="true">AURA APIS</p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var $ = function (s, r) { return (r || document).querySelector(s); };
+      var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+      // Nav backdrop on scroll
+      var nav = $('#nav');
+      var onScroll = function () { nav.classList.toggle('scrolled', window.scrollY > 36); };
+      onScroll();
+      window.addEventListener('scroll', onScroll, { passive: true });
+
+      // Scroll reveals
+      var rv = $$('.rv');
+      if ('IntersectionObserver' in window && !reduce) {
+        var ro = new IntersectionObserver(function (es) {
+          es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); ro.unobserve(e.target); } });
+        }, { threshold: 0.1, rootMargin: '0px 0px -5% 0px' });
+        rv.forEach(function (el) { ro.observe(el); });
+      } else {
+        rv.forEach(function (el) { el.classList.add('in'); });
+      }
+
+      // Sticky tour (scroll + clickable bar)
+      var chapters = $$('.chapter'), shots = $$('.stage .mon'), bars = $$('.tour-bar button'), now = $('#tourNow');
+      function showShot(i) {
+        chapters.forEach(function (c, k) { c.classList.toggle('on', k === i); });
+        shots.forEach(function (s, k) { s.classList.toggle('on', k === i); });
+        bars.forEach(function (b, k) { b.classList.toggle('on', k === i); });
+        if (now) now.textContent = '0' + (i + 1);
+      }
+      bars.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var idx = Number(btn.dataset.shot || 0);
+          showShot(idx);
+          if (chapters[idx]) chapters[idx].scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+        });
+      });
+      if (chapters.length) {
+        var cur = -1, pending = false;
+        var pick = function () {
+          pending = false;
+          var mid = window.innerHeight / 2, best = 0, bestD = Infinity;
+          chapters.forEach(function (c, k) {
+            var r = c.getBoundingClientRect();
+            var d = Math.abs(r.top + r.height / 2 - mid);
+            if (d < bestD) { bestD = d; best = k; }
+          });
+          if (best !== cur) { cur = best; showShot(best); }
+        };
+        var queue = function () { if (!pending) { pending = true; requestAnimationFrame(pick); } };
+        window.addEventListener('scroll', queue, { passive: true });
+        window.addEventListener('resize', queue);
+        pick();
+      }
+
+      // Exact 10 palettes from crates/aura-app/src/main.rs
+      var PALETTES = [
+        { name: 'Aura Signature', bg: [13, 12, 18], fg: [255, 247, 253], edge: [255, 101, 194] },
+        { name: 'Aura Obsidian', bg: [7, 13, 22], fg: [210, 224, 234], edge: [0, 229, 255] },
+        { name: 'Nord', bg: [46, 52, 64], fg: [236, 239, 244], edge: [136, 192, 208] },
+        { name: 'Aura Energy', bg: [17, 9, 29], fg: [241, 225, 255], edge: [212, 125, 255] },
+        { name: 'Catppuccin Mocha', bg: [30, 30, 46], fg: [205, 214, 244], edge: [203, 166, 247] },
+        { name: 'Gruvbox Dark', bg: [40, 40, 40], fg: [235, 219, 178], edge: [250, 189, 47] },
+        { name: 'Tokyo Night', bg: [26, 27, 38], fg: [192, 202, 245], edge: [122, 162, 247] },
+        { name: 'Warm Paper', bg: [251, 244, 227], fg: [58, 44, 31], edge: [153, 76, 37] },
+        { name: 'Mono High-Contrast', bg: [0, 0, 0], fg: [255, 255, 255], edge: [255, 255, 255] },
+        { name: 'Aura Emerald', bg: [7, 20, 16], fg: [209, 247, 226], edge: [71, 255, 160] }
+      ];
+      function hex(rgb) {
+        return '#' + rgb.map(function (n) { return n.toString(16).padStart(2, '0'); }).join('');
+      }
+      // Exact luminance contrast heuristic matching label_text() in main.rs:478
+      function contrastText(rgb) {
+        var s = rgb.map(function (v) {
+          var c = v / 255;
+          return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        });
+        var lum = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2];
+        var blackC = (lum + 0.05) / 0.05;
+        var whiteC = 1.05 / (lum + 0.05);
+        return blackC >= whiteC ? '#000000' : '#ffffff';
+      }
+
+      var paletteIdx = 0, comboOn = true, wallOn = false;
+      var pList = $('#paletteList'), comboBtn = $('#comboToggle'), wallBtn = $('#wallToggle');
+      var tpPane = $('#tpPaneOne'), tpLabel = $('#tpLabelOne'), tpName = $('#tpNameOne');
+      var tpTab = $('#tpActiveTab'), tpHex = $('#tpHexMeta'), tpContrast = $('#tpContrastInfo'), tpWall = $('#tpWall');
+
+      function applyThemePreview() {
+        var p = PALETTES[paletteIdx];
+        var bgH = hex(p.bg), fgH = hex(p.fg), edH = hex(p.edge), ink = contrastText(p.edge);
+        tpPane.style.backgroundColor = wallOn ? 'rgba(' + p.bg.join(',') + ',0.72)' : bgH;
+        tpPane.style.color = fgH;
+        tpPane.style.borderColor = edH;
+        tpName.textContent = p.name;
+        tpHex.textContent = bgH + ' · ' + fgH + ' · ' + edH;
+        if (comboOn) {
+          tpLabel.style.backgroundColor = edH;
+          tpLabel.style.color = ink;
+          tpTab.style.backgroundColor = edH;
+          tpTab.style.borderColor = edH;
+          tpTab.style.color = ink;
+          tpContrast.textContent = (ink === '#000000' ? 'Black' : 'White') + ' label text chosen for ' + edH;
+        } else {
+          tpLabel.style.backgroundColor = 'transparent';
+          tpLabel.style.color = edH;
+          tpTab.style.backgroundColor = bgH;
+          tpTab.style.borderColor = edH;
+          tpTab.style.color = fgH;
+          tpContrast.textContent = 'Edge tint ' + edH + ' without tab label fill';
+        }
+        $$('.sw', pList).forEach(function (el, k) {
+          var on = k === paletteIdx;
+          el.classList.toggle('on', on);
+          el.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
+      }
+
+      if (pList) {
+        PALETTES.forEach(function (p, i) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'sw' + (i === 0 ? ' on' : '');
+          b.setAttribute('role', 'radio');
+          b.setAttribute('aria-checked', i === 0 ? 'true' : 'false');
+          b.innerHTML = '<span class="sw-dot" style="background:' + hex(p.bg) + ';color:' + hex(p.edge) + '"></span>' +
+            '<span class="sw-meta"><strong>' + p.name + '</strong><small>' + hex(p.edge) + '</small></span>';
+          b.addEventListener('click', function () { paletteIdx = i; applyThemePreview(); });
+          pList.appendChild(b);
+        });
+        comboBtn.addEventListener('click', function () {
+          comboOn = !comboOn;
+          comboBtn.setAttribute('aria-pressed', comboOn ? 'true' : 'false');
+          comboBtn.textContent = 'Theme + label combo: ' + (comboOn ? 'ON' : 'OFF');
+          applyThemePreview();
+        });
+        wallBtn.addEventListener('click', function () {
+          wallOn = !wallOn;
+          wallBtn.setAttribute('aria-pressed', wallOn ? 'true' : 'false');
+          wallBtn.textContent = 'Workspace wallpaper: ' + (wallOn ? 'ON' : 'OFF');
+          tpWall.classList.toggle('on', wallOn);
+          applyThemePreview();
+        });
+        applyThemePreview();
+      }
+
+      // Exact PRESETS from crates/aura-app/src/observer.rs
+      var OBS = [
+        { name: 'Ollama', api: 'OpenAI chat/completions', endpoint: 'http://localhost:11434/v1', model: 'llama3.2', net: 'Local-only (offline, no key required)' },
+        { name: 'LM Studio', api: 'OpenAI chat/completions', endpoint: 'http://localhost:1234/v1', model: 'local-model', net: 'Local-only (offline, no key required)' },
+        { name: 'Kilo (free cloud)', api: 'OpenAI chat/completions', endpoint: 'https://ai-gateway.kilo.ai/api/v1', model: 'nvidia/nemotron-3.5-lightning:free', net: 'Free kilo.ai account token (rate-limited per IP)' },
+        { name: 'OpenAI', api: 'OpenAI chat/completions', endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini', net: 'Cloud API key (platform.openai.com)' },
+        { name: 'Anthropic', api: 'Anthropic messages', endpoint: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-5', net: 'Cloud API key (console.anthropic.com)' },
+        { name: 'Google Gemini', api: 'OpenAI chat/completions', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', net: 'Free tier or paid key (aistudio.google.com)' },
+        { name: 'Custom', api: 'OpenAI-compatible', endpoint: 'Any OpenAI chat/completions URL', model: 'Your configured model', net: 'Local or remote depending on your endpoint' }
+      ];
+      var obsWrap = $('#obsPresets');
+      if (obsWrap) {
+        OBS.forEach(function (p, i) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'preset-btn' + (i === 0 ? ' on' : '');
+          b.textContent = p.name;
+          b.setAttribute('role', 'tab');
+          b.setAttribute('aria-selected', i === 0 ? 'true' : 'false');
+          b.addEventListener('click', function () {
+            $$('.preset-btn', obsWrap).forEach(function (x, k) {
+              x.classList.toggle('on', k === i);
+              x.setAttribute('aria-selected', k === i ? 'true' : 'false');
+            });
+            $('#obsName').textContent = p.name;
+            $('#obsApi').textContent = p.api;
+            $('#obsEndpoint').textContent = p.endpoint;
+            $('#obsModel').textContent = p.model;
+            $('#obsNet').textContent = p.net;
+          });
+          obsWrap.appendChild(b);
+        });
+      }
+
+      // Exact CLI commands from crates/aura-cli/src/main.rs & README.md
+      var CLI = [
+        {
+          id: 'skill', label: 'apis --skill', desc: 'Machine-readable capability discovery',
+          code: '$ apis --skill\n{"app":"AURA APIS","commands":[\n  "apis ping","apis tile create [cwd] [space] [tab]",\n  "apis tile list","apis run TILE COMMAND",\n  "apis send TILE TEXT","apis keys TILE KEY",\n  "apis wait TILE STATE [SECONDS]",\n  "apis read TILE [OFFSET]","apis get TILE",\n  "apis tile resize TILE ROWS COLS"\n],"states":["working","blocked","done","idle","unknown"]}'
+        },
+        {
+          id: 'create', label: 'tile create & run', desc: 'Spawn a holder tile and execute a command',
+          code: '$ apis tile create "$PWD" runtime shell\n{"cwd":"/home/dusan/aura-apis","id":"t1732701","space":"runtime","tab":"shell"}\n\n$ apis run t1732701 \'cargo test -p aura-core\'\n{"accepted":25}'
+        },
+        {
+          id: 'read', label: 'read [offset]', desc: 'Stream bounded 64 KiB chunks with stderr byte offsets',
+          code: '$ apis read t1732701 0\n   Compiling aura-core v0.2.0\ntest result: ok. 4 passed; 0 failed\n# stderr metadata for incremental readers:\n{"binary":true,"offset":0,"end":184,"exited":false}'
+        },
+        {
+          id: 'wait', label: 'wait + OSC 7501', desc: 'Wait for working, blocked, done, or idle transitions',
+          code: '# Inside any pane or holder shell:\n$ printf \'\\033]7501;status=blocked\\007\'\n\n# From an orchestrating script:\n$ apis wait t1732701 blocked 30\n{"status":"blocked","tile":{"id":"t1732701","space":"runtime","tab":"shell"}}'
+        }
+      ];
+      var cliWrap = $('#cliTabs'), cliPre = $('#cliPre'), cliDesc = $('#cliDesc');
+      if (cliWrap) {
+        CLI.forEach(function (item, i) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'preset-btn' + (i === 0 ? ' cli-on' : '');
+          b.textContent = item.label;
+          b.setAttribute('role', 'tab');
+          b.setAttribute('aria-selected', i === 0 ? 'true' : 'false');
+          b.addEventListener('click', function () {
+            $$('.preset-btn', cliWrap).forEach(function (x, k) {
+              x.classList.toggle('cli-on', k === i);
+              x.setAttribute('aria-selected', k === i ? 'true' : 'false');
+            });
+            cliDesc.textContent = item.desc;
+            cliPre.textContent = item.code;
+          });
+          cliWrap.appendChild(b);
+        });
+        cliPre.textContent = CLI[0].code;
+      }
+
+      // Details carousel
+      var rail = $('#rail'), cards = $$('.fcard'), prev = $('#prev'), next = $('#next'), cnt = $('#cnt');
+      if (rail && cards.length) {
+        var stepW = function () {
+          var a = cards[0].getBoundingClientRect(), b = cards[1] ? cards[1].getBoundingClientRect() : a;
+          return (b.left - a.left) || a.width;
+        };
+        var go = function (dir) { rail.scrollBy({ left: dir * stepW(), behavior: reduce ? 'auto' : 'smooth' }); };
+        prev.addEventListener('click', function () { go(-1); });
+        next.addEventListener('click', function () { go(1); });
+        var syncing = false;
+        var sync = function () {
+          syncing = false;
+          var max = rail.scrollWidth - rail.clientWidth;
+          var i = Math.max(0, Math.min(cards.length - 1, Math.round(rail.scrollLeft / stepW())));
+          cnt.textContent = '0' + (i + 1);
+          prev.disabled = rail.scrollLeft <= 4;
+          next.disabled = rail.scrollLeft >= max - 4;
+        };
+        rail.addEventListener('scroll', function () { if (!syncing) { syncing = true; requestAnimationFrame(sync); } }, { passive: true });
+        window.addEventListener('resize', sync);
+        sync();
+      }
+
+      // Install tabs
+      var INST = {
+        local: {
+          desc: 'Build all 5 crates (Rust 1.89+), launch aura-core, apis CLI, and aura-app',
+          code: 'git clone https://github.com/DusanCar-sudo/aura-apis.git\ncd aura-apis\ncargo build --workspace\n\n# Start the local JSON-RPC daemon\ntarget/debug/aura-core &\n\n# Create a tile, run a command, and read incremental output\ntarget/debug/apis --skill\ntarget/debug/apis tile create "$PWD" default shell\n\n# Or launch the native GPU desktop client\ncargo run -p aura-app'
+        },
+        systemd: {
+          desc: 'Install binaries into ~/.local/libexec/aura-apis and enable user systemd unit',
+          code: 'cargo build --release --workspace\ninstall -Dm755 target/release/aura-core ~/.local/libexec/aura-apis/aura-core\ninstall -Dm755 target/release/aura-holder ~/.local/libexec/aura-apis/aura-holder\ninstall -Dm755 target/release/apis ~/.local/libexec/aura-apis/apis\ninstall -Dm644 packaging/systemd/aura-apis.service ~/.config/systemd/user/aura-apis.service\n\nsystemctl --user daemon-reload\nsystemctl --user enable --now aura-apis.service\n~/.local/libexec/aura-apis/apis ping'
+        },
+        windows: {
+          desc: 'Build or install AURA-APIS.exe on 64-bit Windows (ConPTY + DX12 wgpu)',
+          code: '# Build the desktop workspace on Windows x64\ncargo build --release -p aura-app\n\n# Or package the user-scope NSIS installer:\n# InstallDir: %LOCALAPPDATA%\\Programs\\AURA APIS\n# Script: packaging/windows/aura-apis.nsi\n\n# Launches local Command Prompt panes using ConPTY\n# Config path: %APPDATA%\\aura-apis\\keybindings.toml'
+        }
+      };
+      var instPre = $('#instPre'), instDesc = $('#instDesc');
+      if (instPre) {
+        instPre.textContent = INST.local.code;
+        $$('.dl-tab').forEach(function (tab) {
+          tab.addEventListener('click', function () {
+            var key = tab.dataset.inst;
+            $$('.dl-tab').forEach(function (t) {
+              var on = t === tab;
+              t.classList.toggle('on', on);
+              t.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+            instDesc.textContent = INST[key].desc;
+            instPre.textContent = INST[key].code;
+          });
+        });
+      }
+
+      // Copy buttons
+      $$('.copy').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = $(btn.dataset.copy);
+          if (!target) return;
+          var text = target.textContent.trim();
+          var label = $('span', btn), was = label.textContent;
+          var done = function () {
+            btn.classList.add('done'); label.textContent = 'Copied';
+            setTimeout(function () { btn.classList.remove('done'); label.textContent = was; }, 1600);
+          };
+          var fallback = function () {
+            var ta = document.createElement('textarea');
+            ta.value = text; ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+            document.body.appendChild(ta); ta.select();
+            try { if (document.execCommand('copy')) done(); } catch (e) {}
+            document.body.removeChild(ta);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, fallback);
+          } else {
+            fallback();
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

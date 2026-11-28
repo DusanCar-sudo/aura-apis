@@ -4,6 +4,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use aura_core::status::Status;
@@ -66,6 +67,21 @@ pub const PRESETS: [Preset; 6] = [
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const RESPONSE_TOKENS: u64 = 200;
 const MAX_CONTENT_CHARS: usize = 24_000;
+const MAX_BACKOFF_SECS: u64 = 300;
+
+fn shared_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| ureq::AgentBuilder::new().timeout(REQUEST_TIMEOUT).build())
+}
+
+fn is_auth_error(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    lower.contains("invalid_token")
+        || lower.contains("authentication_required")
+        || lower.contains("http 401:")
+        || lower.contains("http 403:")
+        || lower.contains("unauthorized")
+}
 
 const SYSTEM: &str = "You are the observer agent for AURA APIS, a terminal workspace. You are given the visible text of one terminal pane where a coding agent is running. Reply in one or two short plain sentences: what the agent is doing right now, and whether the person at the keyboard needs to act now (answer a question, approve a prompt, fix an error) or whether the work is finished. If the agent is waiting on the person, start with 'Needs you: '. No preamble, no markdown.";
 
@@ -141,8 +157,7 @@ impl Config {
             "Pane {pane:?} reports the agent state {status:?}.\n\nTerminal:\n{}",
             tail(contents, MAX_CONTENT_CHARS)
         );
-        let agent = ureq::AgentBuilder::new().timeout(REQUEST_TIMEOUT).build();
-        let request = agent.post(&self.url());
+        let request = shared_agent().post(&self.url());
         let response = match self.api() {
             Api::OpenAi => {
                 let request = if self.api_key.is_empty() {
@@ -171,7 +186,14 @@ impl Config {
                 })),
         };
         let response = response.map_err(|error| match error {
-            ureq::Error::Status(_, response) => response.into_string().unwrap_or_default(),
+            ureq::Error::Status(code, response) => {
+                let body = response.into_string().unwrap_or_default();
+                if body.is_empty() {
+                    format!("HTTP {code}")
+                } else {
+                    format!("HTTP {code}: {body}")
+                }
+            }
             other => other.to_string(),
         })?;
         let value: serde_json::Value = response.into_json().map_err(|error| error.to_string())?;
@@ -237,7 +259,9 @@ fn timestamp() -> String {
 
 pub struct Note {
     status: Status,
+    revision: u64,
     hash: u64,
+    is_error: bool,
     pub text: String,
 }
 
@@ -250,6 +274,8 @@ pub struct Observer {
     results: Receiver<(usize, String, Note)>,
     idle: Duration,
     checked: Option<Instant>,
+    backoff_until: Option<Instant>,
+    consecutive_errors: u32,
     /// Overrides where observations are logged; None means the default state file.
     pub log: Option<PathBuf>,
 }
@@ -266,6 +292,8 @@ impl Default for Observer {
             results,
             idle: Duration::from_secs(5),
             checked: None,
+            backoff_until: None,
+            consecutive_errors: 0,
             log: None,
         }
     }
@@ -296,6 +324,8 @@ impl Observer {
             Ok(()) => {
                 self.error = None;
                 self.notes.clear();
+                self.backoff_until = None;
+                self.consecutive_errors = 0;
             }
             Err(error) => self.error = Some(error),
         }
@@ -329,6 +359,19 @@ impl Observer {
             match self.results.try_recv() {
                 Ok((id, pane, note)) => {
                     self.pending.remove(&id);
+                    if note.is_error {
+                        self.consecutive_errors = self.consecutive_errors.saturating_add(1);
+                        let secs = if is_auth_error(&note.text) {
+                            MAX_BACKOFF_SECS
+                        } else {
+                            let shift = (self.consecutive_errors - 1).min(6);
+                            (5u64 << shift).min(MAX_BACKOFF_SECS)
+                        };
+                        self.backoff_until = Some(Instant::now() + Duration::from_secs(secs));
+                    } else {
+                        self.consecutive_errors = 0;
+                        self.backoff_until = None;
+                    }
                     self.append_log(&pane, &note);
                     self.notes.insert(id, note);
                 }
@@ -348,6 +391,9 @@ impl Observer {
         if !self.config.enabled {
             self.notes.clear();
         }
+        let in_backoff = self
+            .backoff_until
+            .is_some_and(|until| Instant::now() < until);
         for pane in panes.iter_mut().flatten() {
             let status = pane.agent_status();
             let Some(terminal) = pane.terminal.as_mut() else {
@@ -355,31 +401,52 @@ impl Observer {
                 continue;
             };
             pane.agent = terminal.agent().map(str::to_owned);
-            if !self.config.enabled || (pane.agent.is_none() && status == Status::Unknown) {
+            if !self.config.enabled
+                || in_backoff
+                || (pane.agent.is_none() && status == Status::Unknown)
+            {
                 continue;
             }
             if self.pending.contains(&pane.id) || terminal.idle_for() < self.idle {
+                continue;
+            }
+            let revision = terminal.output_revision();
+            if self
+                .notes
+                .get(&pane.id)
+                .is_some_and(|note| note.status == status && note.revision == revision)
+            {
                 continue;
             }
             let contents = terminal.contents();
             let mut hasher = DefaultHasher::new();
             contents.hash(&mut hasher);
             let hash = hasher.finish();
-            if self
-                .notes
-                .get(&pane.id)
-                .is_some_and(|note| note.status == status && note.hash == hash)
-            {
-                continue;
+            if let Some(note) = self.notes.get_mut(&pane.id) {
+                if note.status == status && note.hash == hash {
+                    note.revision = revision;
+                    continue;
+                }
             }
             self.pending.insert(pane.id);
             let (config, sender) = (self.config.clone(), self.sender.clone());
             let (id, name) = (pane.id, pane.name.clone());
             std::thread::spawn(move || {
-                let text = config
-                    .observe(&name, status, &contents)
-                    .unwrap_or_else(|error| format!("Observer error: {}", head(&error, 300)));
-                let _ = sender.send((id, name, Note { status, hash, text }));
+                let (text, is_error) = match config.observe(&name, status, &contents) {
+                    Ok(answer) => (answer, false),
+                    Err(error) => (format!("Observer error: {}", head(&error, 300)), true),
+                };
+                let _ = sender.send((
+                    id,
+                    name,
+                    Note {
+                        status,
+                        revision,
+                        hash,
+                        is_error,
+                        text,
+                    },
+                ));
             });
         }
     }
@@ -558,6 +625,36 @@ mod tests {
         )));
         let mut panes = vec![vec![live_pane(1)]];
         assert!(wait_for_note(&mut observer, &mut panes, 1).starts_with("Observer error:"));
+        assert_eq!(observer.consecutive_errors, 1);
+        assert!(observer.backoff_until.is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_polls_back_off_instead_of_hammering_endpoint() {
+        let mut observer = observer_pointing_at("http://127.0.0.1:9/v1".to_owned());
+        let log = std::env::temp_dir().join(format!(
+            "aura-apis-observer-backoff-{}.txt",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&log);
+        observer.log = Some(log.clone());
+        let mut panes = vec![vec![live_pane(3)]];
+        assert!(wait_for_note(&mut observer, &mut panes, 3).starts_with("Observer error:"));
+        assert!(observer.backoff_until.is_some());
+
+        // Even if the pane receives new terminal output while in backoff, poll must not spawn.
+        panes[0][0]
+            .terminal
+            .as_mut()
+            .unwrap()
+            .input(&[egui::Event::Text("echo more\r".to_owned())])
+            .unwrap();
+        observer.checked = None;
+        observer.poll(&mut panes);
+        assert!(observer.pending.is_empty());
+        assert!(is_auth_error("Observer error: HTTP 401: INVALID_TOKEN"));
+        let _ = fs::remove_file(log);
     }
 
     #[cfg(unix)]

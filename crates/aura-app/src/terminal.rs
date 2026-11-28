@@ -133,6 +133,7 @@ struct Screen {
     agent: AgentParser,
     exited: bool,
     last_output: Instant,
+    revision: u64,
     total_scrolled: usize,
     cached_max_scrollback: usize,
     window_title: Option<String>,
@@ -610,6 +611,7 @@ impl Terminal {
             agent: AgentParser::default(),
             exited: false,
             last_output: Instant::now(),
+            revision: 0,
             total_scrolled,
             cached_max_scrollback,
             window_title: None,
@@ -644,6 +646,7 @@ impl Terminal {
                         screen.cached_max_scrollback = max_sb;
                         screen.agent.feed(&buffer[..count]);
                         screen.last_output = Instant::now();
+                        screen.revision = screen.revision.wrapping_add(1);
                         let (replies, new_title, new_clip, new_bell) = {
                             let cb = screen.parser.callbacks_mut();
                             (
@@ -802,6 +805,12 @@ impl Terminal {
 
     pub fn idle_for(&self) -> Duration {
         self.screen.lock().unwrap().last_output.elapsed()
+    }
+
+    /// Monotonic counter bumped whenever PTY output arrives, letting callers skip
+    /// cloning and hashing the screen buffer when nothing has been written.
+    pub fn output_revision(&self) -> u64 {
+        self.screen.lock().unwrap().revision
     }
 
     pub fn status(&self) -> Status {

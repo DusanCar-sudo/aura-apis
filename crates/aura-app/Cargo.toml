@@ -10,6 +10,7 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 rfd = { version = "0.15.4", default-features = false, features = ["xdg-portal", "tokio"] }
 portable-pty.workspace = true
 aura-core = { path = "../aura-core" }
+harness-app = { path = "/mnt/bigdata/aura-harness/crates/harness-app" }
 vt100 = "0.16"
 serde.workspace = true
 toml.workspace = true

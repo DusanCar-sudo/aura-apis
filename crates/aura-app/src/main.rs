@@ -810,6 +810,8 @@ struct Preview {
     active: usize,
     compact: bool,
     studio: bool,
+    harness_view: bool,
+    embedded_harness: Option<harness_app::App>,
     sidebar_width: f32,
     window_size: Option<[f32; 2]>,
     window_pos: Option<[f32; 2]>,
@@ -889,6 +891,8 @@ impl Default for Preview {
             active: 0,
             compact: false,
             studio: false,
+            harness_view: false,
+            embedded_harness: None,
             sidebar_width: 240.0,
             window_size: None,
             window_pos: None,
@@ -2522,7 +2526,7 @@ impl Preview {
                                 status_label(worst_status)
                             };
                             let text = if self.compact { &name[..1] } else { &name };
-                            let selected = self.tab == index && !self.studio;
+                            let selected = self.tab == index && !self.studio && !self.harness_view;
                             let mut button = egui::Button::new(
                                 RichText::new(text)
                                     .color(self.tab_colors[index].map(label_text).unwrap_or(rail.text))
@@ -2999,6 +3003,21 @@ impl Preview {
                     if ui
                         .add_sized(
                             [ui.available_width(), 26.0],
+                            egui::Button::new(if self.compact { "H" } else { "Aura Harness" })
+                                .selected(self.harness_view)
+                                .rounding(6.0),
+                        )
+                        .on_hover_text("Run Aura Harness inside AURA APIS")
+                        .clicked()
+                    {
+                        self.harness_view = !self.harness_view;
+                        if self.harness_view {
+                            self.studio = false;
+                        }
+                    }
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 26.0],
                             egui::Button::new(if self.compact { "T" } else { "Theme Studio" })
                                 .selected(self.studio)
                                 .rounding(6.0),
@@ -3007,6 +3026,9 @@ impl Preview {
                         .clicked()
                     {
                         self.studio = !self.studio;
+                        if self.studio {
+                            self.harness_view = false;
+                        }
                         self.save_workspace();
                     }
                     let enabled = self.observer.config.enabled;
@@ -3052,6 +3074,21 @@ impl Preview {
                 }
                 let tab = self.tab_names[self.tab].as_str();
                 let active_pane = &self.panes[self.tab][self.active];
+                if self.harness_view {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Aura Harness").size(18.0).strong());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("← Back to terminals").clicked() {
+                                self.harness_view = false;
+                            }
+                        });
+                    });
+                    ui.separator();
+                    let harness = self
+                        .embedded_harness
+                        .get_or_insert_with(|| harness_app::App::new_embedded(ctx));
+                    harness.update_inside(ui);
+                } else {
                 let (status, color) = pane_effective_status(active_pane);
                 let active_dims = active_pane.terminal.as_ref().map(|t| t.size());
                 let is_zoomed = self.zoom[self.tab].is_some();
@@ -3904,6 +3941,7 @@ impl Preview {
                 if paste {
                     self.request_paste(ctx);
                 }
+                }
             });
         if let Some((msg, color)) = pending_toast {
             self.notify(msg, color);
@@ -3947,6 +3985,7 @@ impl Preview {
         }
         if self.live
             && !self.studio
+            && !self.harness_view
             && !self.modal_open()
             && !search_has_focus
             && !observer_chat_focus

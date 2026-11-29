@@ -829,6 +829,7 @@ struct Preview {
     live: bool,
     observer: Observer,
     observer_open: bool,
+    observer_draft: String,
     // Image generation
     image_generator: Option<ImageGenerator>,
     image_gen_config: ImageGenConfig,
@@ -916,6 +917,7 @@ impl Default for Preview {
             live: false,
             observer: Observer::default(),
             observer_open: false,
+            observer_draft: String::new(),
             image_generator: if image_gen_config.enabled {
                 Some(ImageGenerator::new(image_gen_config.clone()))
             } else {
@@ -956,6 +958,10 @@ fn key_hint(provider: &str) -> Option<(&'static str, String)> {
         "Kilo (free cloud)" => (
             "https://kilo.ai",
             "Free: sign up at kilo.ai, open Settings → API keys, create a token, paste it here",
+        ),
+        "NVIDIA NIM" => (
+            "https://build.nvidia.com",
+            "Free tier available: create an nvapi-... key at build.nvidia.com",
         ),
         "OpenAI" => (
             "https://platform.openai.com/api-keys",
@@ -2393,6 +2399,7 @@ impl Preview {
         let mut middle_paste = false;
         let mut pending_toast: Option<(String, Color32)> = None;
         let mut search_has_focus = false;
+        let mut observer_chat_focus = false;
         let modal_active = self.modal_open();
         let rail = &PALETTES[self.panes[self.tab][self.active].preset];
         let nav_width = self.sidebar_width.clamp(190.0, 330.0);
@@ -2707,7 +2714,9 @@ impl Preview {
                     ui.add_space(10.0);
                     rail_caption(ui, "ACTIVE AGENTS");
                     let enabled = self.observer.config.enabled;
-                    let list_max = (ui.available_height() - 88.0).max(60.0);
+                    let has_chat = !self.observer.chat.is_empty() || self.observer.asking;
+                    let chat_reserve = if has_chat { 196.0 } else { 68.0 };
+                    let list_max = (ui.available_height() - chat_reserve - 88.0).max(60.0);
                     egui::ScrollArea::vertical()
                         .id_salt("agent-list")
                         .max_height(list_max)
@@ -2819,6 +2828,155 @@ impl Preview {
                                 self.save_workspace();
                             }
                         });
+
+                    // Direct text bubble to talk with Observer right below ACTIVE AGENTS.
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        rail_caption(ui, "ASK OBSERVER");
+                        if !self.observer.chat.is_empty() {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("Clear").size(9.5).color(MUTED),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .on_hover_text("Clear Observer conversation")
+                                    .clicked()
+                                {
+                                    self.observer.clear_chat();
+                                }
+                            });
+                        }
+                    });
+                    if has_chat {
+                        Frame::none()
+                            .fill(Color32::from_rgb(10, 17, 28))
+                            .rounding(7.0)
+                            .stroke(Stroke::new(1.0_f32, rail.edge.gamma_multiply(0.32)))
+                            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                egui::ScrollArea::vertical()
+                                    .id_salt("observer-direct-chat")
+                                    .max_height(118.0)
+                                    .stick_to_bottom(true)
+                                    .show(ui, |ui| {
+                                        for msg in &self.observer.chat {
+                                            let err_col = Color32::from_rgb(248, 113, 113);
+                                            let (speaker, s_col, t_col) = if msg.from_user {
+                                                ("You", CYAN, rail.text)
+                                            } else if msg.is_error {
+                                                ("Observer", err_col, err_col)
+                                            } else {
+                                                ("Observer", rail.edge, rail.text.gamma_multiply(0.92))
+                                            };
+                                            ui.label(
+                                                RichText::new(speaker)
+                                                    .size(9.5)
+                                                    .strong()
+                                                    .color(s_col),
+                                            );
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(&msg.text)
+                                                        .size(10.5)
+                                                        .color(t_col),
+                                                )
+                                                .wrap(),
+                                            );
+                                            ui.add_space(3.0);
+                                        }
+                                        if self.observer.asking {
+                                            ui.label(
+                                                RichText::new("Observer is thinking…")
+                                                    .size(10.5)
+                                                    .italics()
+                                                    .color(MUTED),
+                                            );
+                                        }
+                                    });
+                            });
+                        ui.add_space(4.0);
+                    }
+                    let obs_input_id = egui::Id::new("observer-direct-input");
+                    let obs_was_focused: bool = ui
+                        .memory(|m| m.data.get_temp(obs_input_id))
+                        .unwrap_or(false);
+                    let border_col = if obs_was_focused {
+                        rail.edge.gamma_multiply(0.85)
+                    } else {
+                        BORDER
+                    };
+                    let mut submit_question = false;
+                    let mut focus_after_submit = false;
+                    Frame::none()
+                        .fill(Color32::from_rgb(8, 13, 22))
+                        .rounding(8.0)
+                        .stroke(Stroke::new(1.0_f32, border_col))
+                        .inner_margin(egui::Margin::symmetric(8.0, 5.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let send_w = 24.0;
+                                let edit_w = (ui.available_width() - send_w - 6.0).max(60.0);
+                                let resp = ui.add_sized(
+                                    [edit_w, 20.0],
+                                    egui::TextEdit::singleline(&mut self.observer_draft)
+                                        .id(obs_input_id)
+                                        .hint_text("Ask Observer directly…")
+                                        .frame(false)
+                                        .font(egui::FontId::proportional(11.0)),
+                                );
+                                let enter = resp.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                if enter {
+                                    submit_question = true;
+                                    focus_after_submit = true;
+                                }
+                                observer_chat_focus = resp.has_focus() || focus_after_submit;
+                                ui.memory_mut(|m| {
+                                    m.data.insert_temp(obs_input_id, observer_chat_focus);
+                                });
+                                let can_ask =
+                                    !self.observer_draft.trim().is_empty() && !self.observer.asking;
+                                let send_btn = ui.add_enabled(
+                                    can_ask,
+                                    egui::Button::new(
+                                        RichText::new("→")
+                                            .size(12.0)
+                                            .strong()
+                                            .color(if can_ask { BACKGROUND } else { MUTED }),
+                                    )
+                                    .fill(if can_ask {
+                                        rail.edge
+                                    } else {
+                                        Color32::from_rgb(22, 30, 44)
+                                    })
+                                    .rounding(6.0)
+                                    .min_size(egui::vec2(send_w, 20.0)),
+                                );
+                                if send_btn.clicked() {
+                                    submit_question = true;
+                                    focus_after_submit = true;
+                                }
+                            });
+                        });
+                    if submit_question && !self.observer.asking {
+                        let q = std::mem::take(&mut self.observer_draft);
+                        if !q.trim().is_empty() {
+                            self.observer.ask(
+                                &q,
+                                &self.panes,
+                                &self.tab_names,
+                                self.tab,
+                                self.active,
+                            );
+                        }
+                    }
+                    if focus_after_submit {
+                        ui.memory_mut(|m| m.request_focus(obs_input_id));
+                    }
                 }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
@@ -3775,12 +3933,17 @@ impl Preview {
             }
         }
         if self.live {
-            ctx.request_repaint_after(std::time::Duration::from_millis(850));
+            ctx.request_repaint_after(std::time::Duration::from_millis(if self.observer.asking {
+                80
+            } else {
+                850
+            }));
         }
         if self.live
             && !self.studio
             && !self.modal_open()
             && !search_has_focus
+            && !observer_chat_focus
             && !menu_open
             && !ctx.memory(|memory| memory.any_popup_open())
         {

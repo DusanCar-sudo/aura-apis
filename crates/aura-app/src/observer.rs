@@ -25,7 +25,7 @@ pub struct Preset {
     pub model: &'static str,
 }
 
-pub const PRESETS: [Preset; 6] = [
+pub const PRESETS: [Preset; 7] = [
     Preset {
         name: "Ollama",
         api: Api::OpenAi,
@@ -37,6 +37,12 @@ pub const PRESETS: [Preset; 6] = [
         api: Api::OpenAi,
         endpoint: "http://localhost:1234/v1",
         model: "local-model",
+    },
+    Preset {
+        name: "NVIDIA NIM",
+        api: Api::OpenAi,
+        endpoint: "https://integrate.api.nvidia.com/v1",
+        model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
     },
     Preset {
         name: "Kilo (free cloud)",
@@ -66,7 +72,9 @@ pub const PRESETS: [Preset; 6] = [
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const RESPONSE_TOKENS: u64 = 200;
+const CHAT_RESPONSE_TOKENS: u64 = 600;
 const MAX_CONTENT_CHARS: usize = 24_000;
+const MAX_CHAT_MESSAGES: usize = 16;
 const MAX_BACKOFF_SECS: u64 = 300;
 
 fn shared_agent() -> &'static ureq::Agent {
@@ -84,6 +92,8 @@ fn is_auth_error(error: &str) -> bool {
 }
 
 const SYSTEM: &str = "You are the observer agent for AURA APIS, a terminal workspace. You are given the visible text of one terminal pane where a coding agent is running. Reply in one or two short plain sentences: what the agent is doing right now, and whether the person at the keyboard needs to act now (answer a question, approve a prompt, fix an error) or whether the work is finished. If the agent is waiting on the person, start with 'Needs you: '. No preamble, no markdown.";
+
+const DIRECT_CHAT_SYSTEM: &str = "You are the Observer agent inside AURA APIS, a multi-pane terminal workspace. The user is writing directly to you from the sidebar. Answer directly, concisely, and accurately using the live pane states and terminal snapshots provided. When diagnosing an error or blocked prompt, name the exact pane and next step.";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -152,14 +162,20 @@ impl Config {
         format!("{}/{route}", self.endpoint.trim_end_matches('/'))
     }
 
-    pub fn observe(&self, pane: &str, status: Status, contents: &str) -> Result<String, String> {
-        let user = format!(
-            "Pane {pane:?} reports the agent state {status:?}.\n\nTerminal:\n{}",
-            tail(contents, MAX_CONTENT_CHARS)
-        );
+    fn send_messages(
+        &self,
+        system: &str,
+        messages: &[(&str, &str)],
+        max_tokens: u64,
+    ) -> Result<String, String> {
         let request = shared_agent().post(&self.url());
         let response = match self.api() {
             Api::OpenAi => {
+                let mut wire = Vec::with_capacity(messages.len() + 1);
+                wire.push(serde_json::json!({"role": "system", "content": system}));
+                for (role, content) in messages {
+                    wire.push(serde_json::json!({"role": role, "content": content}));
+                }
                 let request = if self.api_key.is_empty() {
                     request
                 } else {
@@ -167,23 +183,26 @@ impl Config {
                 };
                 request.send_json(serde_json::json!({
                     "model": self.model,
-                    "messages": [
-                        {"role": "system", "content": SYSTEM},
-                        {"role": "user", "content": user},
-                    ],
+                    "messages": wire,
                     "temperature": 0.2,
-                    "max_tokens": RESPONSE_TOKENS,
+                    "max_tokens": max_tokens,
                 }))
             }
-            Api::Anthropic => request
-                .set("x-api-key", &self.api_key)
-                .set("anthropic-version", "2023-06-01")
-                .send_json(serde_json::json!({
-                    "model": self.model,
-                    "max_tokens": RESPONSE_TOKENS,
-                    "system": SYSTEM,
-                    "messages": [{"role": "user", "content": user}],
-                })),
+            Api::Anthropic => {
+                let wire: Vec<_> = messages
+                    .iter()
+                    .map(|(role, content)| serde_json::json!({"role": role, "content": content}))
+                    .collect();
+                request
+                    .set("x-api-key", &self.api_key)
+                    .set("anthropic-version", "2023-06-01")
+                    .send_json(serde_json::json!({
+                        "model": self.model,
+                        "max_tokens": max_tokens,
+                        "system": system,
+                        "messages": wire,
+                    }))
+            }
         };
         let response = response.map_err(|error| match error {
             ureq::Error::Status(code, response) => {
@@ -206,6 +225,36 @@ impl Config {
             .filter(|text| !text.is_empty())
             .map(str::to_owned)
             .ok_or_else(|| head(&value.to_string(), 300))
+    }
+
+    pub fn observe(&self, pane: &str, status: Status, contents: &str) -> Result<String, String> {
+        let user = format!(
+            "Pane {pane:?} reports the agent state {status:?}.\n\nTerminal:\n{}",
+            tail(contents, MAX_CONTENT_CHARS)
+        );
+        self.send_messages(SYSTEM, &[("user", &user)], RESPONSE_TOKENS)
+    }
+
+    pub fn ask_direct(
+        &self,
+        context: &str,
+        history: &[(bool, String)],
+    ) -> Result<String, String> {
+        let mut owned: Vec<(String, String)> = Vec::new();
+        for (idx, (from_user, text)) in history.iter().enumerate() {
+            let role = if *from_user { "user" } else { "assistant" }.to_owned();
+            let content = if idx + 1 == history.len() && *from_user {
+                format!("{context}\n\nUser question:\n{text}")
+            } else {
+                text.clone()
+            };
+            owned.push((role, content));
+        }
+        let borrowed: Vec<(&str, &str)> = owned
+            .iter()
+            .map(|(r, c)| (r.as_str(), c.as_str()))
+            .collect();
+        self.send_messages(DIRECT_CHAT_SYSTEM, &borrowed, CHAT_RESPONSE_TOKENS)
     }
 }
 
@@ -265,13 +314,24 @@ pub struct Note {
     pub text: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatMessage {
+    pub from_user: bool,
+    pub text: String,
+    pub is_error: bool,
+}
+
 pub struct Observer {
     pub config: Config,
     pub error: Option<String>,
     pub notes: HashMap<usize, Note>,
+    pub chat: Vec<ChatMessage>,
+    pub asking: bool,
     pending: HashSet<usize>,
     sender: mpsc::Sender<(usize, String, Note)>,
     results: Receiver<(usize, String, Note)>,
+    chat_sender: mpsc::Sender<Result<String, String>>,
+    chat_results: Receiver<Result<String, String>>,
     idle: Duration,
     checked: Option<Instant>,
     backoff_until: Option<Instant>,
@@ -283,13 +343,18 @@ pub struct Observer {
 impl Default for Observer {
     fn default() -> Self {
         let (sender, results) = mpsc::channel();
+        let (chat_sender, chat_results) = mpsc::channel();
         Self {
             config: Config::default(),
             error: None,
             notes: HashMap::new(),
+            chat: Vec::new(),
+            asking: false,
             pending: HashSet::new(),
             sender,
             results,
+            chat_sender,
+            chat_results,
             idle: Duration::from_secs(5),
             checked: None,
             backoff_until: None,
@@ -354,7 +419,129 @@ impl Observer {
         }
     }
 
+    pub fn clear_chat(&mut self) {
+        self.chat.clear();
+        self.asking = false;
+    }
+
+    pub fn ask(
+        &mut self,
+        question: &str,
+        panes: &[Vec<Pane>],
+        tab_names: &[String],
+        active_tab: usize,
+        active_pane: usize,
+    ) {
+        let q = question.trim();
+        if q.is_empty() || self.asking {
+            return;
+        }
+        self.chat.push(ChatMessage {
+            from_user: true,
+            text: q.to_owned(),
+            is_error: false,
+        });
+        if self.chat.len() > MAX_CHAT_MESSAGES {
+            let drop_n = self.chat.len() - MAX_CHAT_MESSAGES;
+            self.chat.drain(..drop_n);
+        }
+        if self.config.endpoint.trim().is_empty() {
+            self.chat.push(ChatMessage {
+                from_user: false,
+                text: "Configure an Observer endpoint in Observer settings first.".to_owned(),
+                is_error: true,
+            });
+            return;
+        }
+
+        let mut ctx_parts = Vec::new();
+        for (tab_idx, tab_panes) in panes.iter().enumerate() {
+            let tab_label = tab_names
+                .get(tab_idx)
+                .map(String::as_str)
+                .unwrap_or("Tab");
+            for (pane_idx, pane) in tab_panes.iter().enumerate() {
+                let status = pane.agent_status();
+                let is_active = tab_idx == active_tab && pane_idx == active_pane;
+                let has_agent = pane.agent.is_some() || status != Status::Unknown;
+                if !is_active && !has_agent && !self.notes.contains_key(&pane.id) {
+                    continue;
+                }
+                let mut header = format!(
+                    "- {tab_label} · {} (id={}, status={status:?}{})",
+                    pane.name,
+                    pane.id,
+                    if is_active { ", ACTIVE" } else { "" }
+                );
+                if let Some(agent) = &pane.agent {
+                    header.push_str(&format!(", agent={agent}"));
+                }
+                if let Some(note) = self.notes.get(&pane.id) {
+                    header.push_str(&format!("\n  Observer note: {}", note.text));
+                }
+                if let Some(term) = &pane.terminal {
+                    let budget = if is_active { 6_000 } else { 2_200 };
+                    let term_text = term.contents();
+                    let snippet = tail(&term_text, budget);
+                    if !snippet.trim().is_empty() {
+                        header.push_str(&format!("\n  Terminal tail:\n{snippet}"));
+                    }
+                }
+                ctx_parts.push(header);
+            }
+        }
+        let context = if ctx_parts.is_empty() {
+            "Live workspace snapshot: no active agent panes.".to_owned()
+        } else {
+            format!(
+                "Live workspace snapshot:\n{}",
+                tail(&ctx_parts.join("\n\n"), MAX_CONTENT_CHARS)
+            )
+        };
+
+        let history: Vec<(bool, String)> = self
+            .chat
+            .iter()
+            .filter(|m| !m.is_error)
+            .map(|m| (m.from_user, m.text.clone()))
+            .collect();
+        self.asking = true;
+        let config = self.config.clone();
+        let sender = self.chat_sender.clone();
+        std::thread::spawn(move || {
+            let res = config
+                .ask_direct(&context, &history)
+                .map_err(|e| format!("Observer error: {}", head(&e, 300)));
+            let _ = sender.send(res);
+        });
+    }
+
     pub fn poll(&mut self, panes: &mut [Vec<Pane>]) {
+        loop {
+            match self.chat_results.try_recv() {
+                Ok(Ok(reply)) => {
+                    self.asking = false;
+                    self.chat.push(ChatMessage {
+                        from_user: false,
+                        text: reply,
+                        is_error: false,
+                    });
+                    if self.chat.len() > MAX_CHAT_MESSAGES {
+                        let drop_n = self.chat.len() - MAX_CHAT_MESSAGES;
+                        self.chat.drain(..drop_n);
+                    }
+                }
+                Ok(Err(err)) => {
+                    self.asking = false;
+                    self.chat.push(ChatMessage {
+                        from_user: false,
+                        text: err,
+                        is_error: true,
+                    });
+                }
+                Err(_) => break,
+            }
+        }
         loop {
             match self.results.try_recv() {
                 Ok((id, pane, note)) => {
@@ -668,6 +855,72 @@ mod tests {
         }
         assert!(observer.pending.is_empty());
         assert!(observer.notes.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn observer_direct_chat_answers_with_pane_context() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0; 4096];
+            loop {
+                let count = stream.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..count]);
+                if let Some(split) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let length = request[..split]
+                        .split(|byte| *byte == b'\n')
+                        .find_map(|line| {
+                            std::str::from_utf8(line)
+                                .ok()?
+                                .to_ascii_lowercase()
+                                .strip_prefix("content-length: ")?
+                                .trim()
+                                .parse::<usize>()
+                                .ok()
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= split + 4 + length {
+                        break;
+                    }
+                }
+            }
+            let body = serde_json::json!({
+                "choices": [{"message": {"content": "Pane 7 is working normally."}}]
+            })
+            .to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            String::from_utf8(request).unwrap()
+        });
+
+        let mut observer = observer_pointing_at(endpoint);
+        let mut panes = vec![vec![live_pane(7)]];
+        let tabs = vec!["Terminal 1".to_owned()];
+        observer.ask("What is pane 7 doing?", &panes, &tabs, 0, 0);
+        assert!(observer.asking);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while observer.asking {
+            observer.poll(&mut panes);
+            assert!(Instant::now() < deadline, "direct chat reply timed out");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(observer.chat.len(), 2);
+        assert!(observer.chat[0].from_user);
+        assert_eq!(observer.chat[1].text, "Pane 7 is working normally.");
+        assert!(!observer.chat[1].is_error);
+
+        let req = server.join().unwrap();
+        assert!(req.contains("What is pane 7 doing?"), "{req}");
+        assert!(req.contains("Agent pane"), "{req}");
     }
 
     #[cfg(unix)]

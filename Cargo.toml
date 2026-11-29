@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/aura-holder", "crates/aura-core", "crates/aura-cli", "crates/aura-theme", "crates/aura-app"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 

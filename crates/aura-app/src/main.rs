@@ -1799,6 +1799,12 @@ impl Preview {
                             self.wallpaper_open = true;
                             ui.close_menu();
                         }
+                        if ui.button("Launch Aura Harness").clicked() {
+                            let _ = std::process::Command::new("aura-harness-launch")
+                                .spawn()
+                                .or_else(|_| std::process::Command::new("aura-harness").spawn());
+                            ui.close_menu();
+                        }
                         if ui
                             .add_enabled(
                                 self.wallpaper.image.is_some(),

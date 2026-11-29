@@ -441,6 +441,8 @@ struct Pane {
     saved_transcript: Option<String>,
     saved_agent: Option<terminal::SavedAgentSession>,
     resumed_agent_grace_until: Option<std::time::Instant>,
+    is_harness: bool,
+    harness: Option<harness_app::App>,
 }
 
 impl Pane {
@@ -462,6 +464,8 @@ impl Pane {
             saved_transcript: None,
             saved_agent: None,
             resumed_agent_grace_until: None,
+            is_harness: false,
+            harness: None,
         }
     }
 
@@ -949,6 +953,7 @@ impl Default for Preview {
 
 enum PaneAction {
     Add(usize, Direction),
+    AddHarness(usize, Direction),
     Remove(usize),
 }
 
@@ -1660,6 +1665,20 @@ impl Preview {
                 }
                 self.save_workspace();
             }
+            PaneAction::AddHarness(index, direction) => {
+                let id = self.next_pane_id;
+                self.next_pane_id += 1;
+                self.layouts[self.tab].split(panes[index].id, id, direction);
+                self.zoom[self.tab] = None;
+                let mut added = Pane::new(id, "Aura Harness".to_owned(), LOGO_PALETTE);
+                added.is_harness = true;
+                panes.insert(index + 1, added);
+                self.active = index + 1;
+                if self.tab < self.tab_actives.len() {
+                    self.tab_actives[self.tab] = self.active;
+                }
+                self.save_workspace();
+            }
             PaneAction::Remove(index) if panes.len() > 1 => {
                 let id = panes.remove(index).id;
                 self.layouts[self.tab].remove(id);
@@ -1789,6 +1808,19 @@ impl Preview {
                         if ui.button("Split down  (Ctrl+Shift+Down)").clicked() {
                             self.update_panes(PaneAction::Add(self.active, Direction::Down));
                             self.studio = false;
+                            self.harness_view = false;
+                            ui.close_menu();
+                        }
+                        if ui.button("Split right with Aura Harness").clicked() {
+                            self.update_panes(PaneAction::AddHarness(self.active, Direction::Right));
+                            self.studio = false;
+                            self.harness_view = false;
+                            ui.close_menu();
+                        }
+                        if ui.button("Split down with Aura Harness").clicked() {
+                            self.update_panes(PaneAction::AddHarness(self.active, Direction::Down));
+                            self.studio = false;
+                            self.harness_view = false;
                             ui.close_menu();
                         }
                         if ui
@@ -3590,6 +3622,18 @@ impl Preview {
                                     let area = ui
                                         .available_rect_before_wrap()
                                         .intersect(rect.shrink(10.0));
+                                    if pane.is_harness {
+                                        let harness = pane
+                                            .harness
+                                            .get_or_insert_with(|| harness_app::App::new_embedded(ctx));
+                                        ui.allocate_new_ui(
+                                            egui::UiBuilder::new().max_rect(area),
+                                            |ui| {
+                                                ui.set_clip_rect(area);
+                                                harness.update_inside(ui);
+                                            },
+                                        );
+                                    } else {
                                     let font = egui::FontId::new(style.size, style.font.clone());
                                     let cell = ui.fonts(|fonts| {
                                         egui::vec2(
@@ -3809,6 +3853,7 @@ impl Preview {
                                     if let Some(error) = &pane.terminal_error {
                                         ui.label(RichText::new(error).color(AMBER));
                                     }
+                                    }
                                 }
                                 header
                             });
@@ -3859,6 +3904,17 @@ impl Preview {
                                     ui.close_menu();
                                 }
                                 ui.separator();
+                                if ui.button("Split right with Aura Harness").clicked() {
+                                    action = Some(PaneAction::AddHarness(index, Direction::Right));
+                                    ui.close_menu();
+                                }
+                                if ui.button(if pane.is_harness { "Switch tile to Terminal" } else { "Switch tile to Aura Harness" }).clicked() {
+                                    pane.is_harness = !pane.is_harness;
+                                    if pane.is_harness {
+                                        pane.name = "Aura Harness".to_owned();
+                                    }
+                                    ui.close_menu();
+                                }
                                 if ui.button("Customize tile").clicked() {
                                     self.active = index;
                                     self.studio = true;
@@ -3986,6 +4042,7 @@ impl Preview {
         if self.live
             && !self.studio
             && !self.harness_view
+            && !self.panes[self.tab][self.active].is_harness
             && !self.modal_open()
             && !search_has_focus
             && !observer_chat_focus

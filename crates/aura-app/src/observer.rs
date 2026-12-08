@@ -103,6 +103,9 @@ pub struct Config {
     pub endpoint: String,
     pub model: String,
     pub api_key: String,
+    pub notify_osd: bool,
+    pub notify_telegram: bool,
+    pub gateway_stats_url: String,
 }
 
 impl Default for Config {
@@ -114,6 +117,9 @@ impl Default for Config {
             endpoint: preset.endpoint.to_owned(),
             model: preset.model.to_owned(),
             api_key: String::new(),
+            notify_osd: false,
+            notify_telegram: false,
+            gateway_stats_url: String::new(),
         }
     }
 }
@@ -306,6 +312,89 @@ fn timestamp() -> String {
     )
 }
 
+fn needs_attention(note: &str) -> bool {
+    let trimmed = note.trim_start();
+    trimmed.starts_with("Needs you:")
+        || trimmed.starts_with("RETRY STORM")
+        || trimmed.starts_with("GOAL DRIFT")
+        || trimmed.starts_with("BYTE BURN")
+        || trimmed.starts_with("TOOL CHURN")
+}
+
+fn resolve_telegram_credentials() -> Option<(String, String)> {
+    let mut token = std::env::var("OBSERVER_TELEGRAM_BOT_TOKEN")
+        .or_else(|_| std::env::var("TELEGRAM_BOT_TOKEN"))
+        .ok();
+    let mut chat_id = std::env::var("OBSERVER_TELEGRAM_CHAT_ID")
+        .or_else(|_| std::env::var("TELEGRAM_CHAT_ID"))
+        .ok();
+    if token.is_none() || chat_id.is_none() {
+        if let Some(home) = std::env::var_os("HOME") {
+            let path = PathBuf::from(home).join(".aura").join("keys.json");
+            if let Ok(raw) = fs::read_to_string(path) {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    if token.is_none() {
+                        token = val["TELEGRAM_BOT_TOKEN"].as_str().map(str::to_owned);
+                    }
+                    if chat_id.is_none() {
+                        chat_id = val["TELEGRAM_CHAT_ID"].as_str().map(str::to_owned);
+                    }
+                }
+            }
+        }
+    }
+    Some((token?, chat_id?))
+}
+
+fn dispatch_notifications(config: &Config, pane: &str, text: &str) {
+    if !config.notify_osd && !config.notify_telegram {
+        return;
+    }
+    let osd = config.notify_osd;
+    let telegram = config.notify_telegram;
+    let title = format!("AURA APIS Observer · {pane}");
+    let body = text.to_owned();
+    std::thread::spawn(move || {
+        if osd {
+            let _ = std::process::Command::new("notify-send")
+                .args(["-a", "AURA APIS", "-u", "normal", &title, &body])
+                .status();
+        }
+        if telegram {
+            if let Some((token, chat_id)) = resolve_telegram_credentials() {
+                let url = format!("https://api.telegram.org/bot{token}/sendMessage");
+                let _ = shared_agent().post(&url).send_json(serde_json::json!({
+                    "chat_id": chat_id,
+                    "text": format!("{title}\n{body}"),
+                    "disable_web_page_preview": true,
+                }));
+            }
+        }
+    });
+}
+
+pub fn fetch_gateway_stats_summary(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let resp = shared_agent()
+        .get(trimmed)
+        .timeout(Duration::from_secs(2))
+        .call()
+        .ok()?;
+    let val: serde_json::Value = resp.into_json().ok()?;
+    let stats = &val["stats"];
+    let exchanges = stats["exchanges"].as_u64().unwrap_or(0);
+    let forwarded = stats["forwarded"].as_u64().unwrap_or(0);
+    let complete = stats["responsesComplete"].as_u64().unwrap_or(0);
+    let truncated = stats["responsesTruncated"].as_u64().unwrap_or(0);
+    let capture_errors = stats["captureErrors"].as_u64().unwrap_or(0);
+    Some(format!(
+        "Gateway stats: exchanges={exchanges} forwarded={forwarded} complete={complete} truncated={truncated} captureErrors={capture_errors}"
+    ))
+}
+
 pub struct Note {
     status: Status,
     revision: u64,
@@ -490,6 +579,9 @@ impl Observer {
                 ctx_parts.push(header);
             }
         }
+        if let Some(gw_summary) = fetch_gateway_stats_summary(&self.config.gateway_stats_url) {
+            ctx_parts.push(gw_summary);
+        }
         let context = if ctx_parts.is_empty() {
             "Live workspace snapshot: no active agent panes.".to_owned()
         } else {
@@ -560,6 +652,9 @@ impl Observer {
                         self.backoff_until = None;
                     }
                     self.append_log(&pane, &note);
+                    if !note.is_error && needs_attention(&note.text) {
+                        dispatch_notifications(&self.config, &pane, &note.text);
+                    }
                     self.notes.insert(id, note);
                 }
                 Err(_) => break,

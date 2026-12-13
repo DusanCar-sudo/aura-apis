@@ -22,7 +22,7 @@ workspace includes a native desktop terminal, a Unix PTY holder, a daemon and a 
 With npm, Git, Rust and the native build dependencies installed, run the following to build APIS, Aura Harness and ZEROFRAME for your user. Allow disk space for a release build.
 
 ```sh
-npx --yes github:DusanCar-sudo/aura-apis all
+npx --yes https://raw.githubusercontent.com/DusanCar-sudo/aura-apis/main/packaging/aura-desktop-installer-0.1.0.tgz all
 ```
 
 Replace `all` with `apis`, `harness` or `zeroframe` to install one app. Launch the apps from `~/.local/bin`.

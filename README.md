@@ -17,6 +17,16 @@ workspace includes a native desktop terminal, a Unix PTY holder, a daemon and a 
 
 ![Agent sidebar showing Codex, Antigravity, Hermes and Aura](docs/images/agent-sidebar.png)
 
+## Install Aura desktop apps on Linux
+
+With npm, Git, Rust and the native build dependencies installed, run the following to build APIS, Aura Harness and ZEROFRAME for your user. Allow disk space for a release build.
+
+```sh
+npx --yes github:DusanCar-sudo/aura-apis all
+```
+
+Replace `all` with `apis`, `harness` or `zeroframe` to install one app. Launch the apps from `~/.local/bin`.
+
 ## Run locally
 
 Use Rust 1.89 or newer on Unix. Build all workspace packages to place the daemon

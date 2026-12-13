@@ -1,0 +1,9 @@
+{
+  "name": "aura-desktop-installer",
+  "version": "0.1.0",
+  "description": "Install the Aura Linux desktop apps from pinned source revisions",
+  "os": ["linux"],
+  "bin": { "aura-install": "packaging/aura-install.sh" },
+  "files": ["packaging/aura-install.sh"],
+  "license": "SEE LICENSE IN LICENSE"
+}

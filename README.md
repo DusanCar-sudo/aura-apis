@@ -11,6 +11,12 @@ workspace includes a native desktop terminal, a Unix PTY holder, a daemon and a 
 | aura-theme | Reserved for declarative manifests, style resolution and the registry client. |
 | aura-app | Native GPU desktop client with a local shell per pane. |
 
+## Screenshots
+
+![AURA APIS terminal workspace with four panes](docs/images/terminal-workspace.png)
+
+![Agent sidebar showing Codex, Antigravity, Hermes and Aura](docs/images/agent-sidebar.png)
+
 ## Run locally
 
 Use Rust 1.89 or newer on Unix. Build all workspace packages to place the daemon

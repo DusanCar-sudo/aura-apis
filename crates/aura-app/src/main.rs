@@ -522,6 +522,24 @@ enum Layout {
 
 impl Layout {
     fn split(&mut self, target: usize, added: usize, direction: Direction) -> bool {
+mod harness_app {
+    use eframe::egui;
+
+    pub struct App;
+
+    impl App {
+        pub fn new_embedded(_ctx: &egui::Context) -> Self {
+            Self
+        }
+
+        pub fn update_inside(&mut self, ui: &mut egui::Ui) {
+            ui.centered_and_justified(|ui| {
+                ui.label("Embedded Aura Harness is not linked in this build.");
+            });
+        }
+    }
+}
+
         match self {
             Self::Leaf(id) if *id == target => {
                 *self = Self::Split {

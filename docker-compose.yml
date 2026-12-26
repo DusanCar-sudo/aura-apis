@@ -1,0 +1,19 @@
+services:
+  aura-core:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      AURA_APIS_RUNTIME: /run/aura-apis
+    volumes:
+      - aura-runtime:/run/aura-apis
+    healthcheck:
+      test: ["CMD", "apis", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 2s
+    restart: unless-stopped
+
+volumes:
+  aura-runtime:

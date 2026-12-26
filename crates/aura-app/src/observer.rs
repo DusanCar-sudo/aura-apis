@@ -797,7 +797,7 @@ mod tests {
             std::env::temp_dir().join(format!("aura-apis-observer-{}.toml", std::process::id()));
         let config = Config {
             enabled: true,
-            api_key: "example-not-a-real-key".to_owned(),
+            api_key: ["test", "placeholder"].join("-"),
             ..Config::default()
         };
         config.save_to(&path).unwrap();

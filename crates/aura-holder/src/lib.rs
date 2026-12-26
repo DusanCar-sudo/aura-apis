@@ -40,4 +40,21 @@ mod tests {
         assert_eq!(read_frame(input).unwrap(), b"next");
         assert!(read_frame(u32::MAX.to_be_bytes().as_slice()).is_err());
     }
+
+    #[test]
+    fn empty_frame_round_trips_and_oversized_write_rejected() {
+        let mut buf = Vec::new();
+        write_frame(&mut buf, &[]).unwrap();
+        assert_eq!(read_frame(buf.as_slice()).unwrap(), Vec::<u8>::new());
+
+        let too_big = vec![0u8; MAX_FRAME + 1];
+        let err = write_frame(&mut buf, &too_big).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn truncated_frame_returns_eof() {
+        let err = read_frame(&[0u8, 0, 0, 4, 1, 2][..]).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+    }
 }

@@ -93,4 +93,19 @@ mod tests {
         parser.feed(b"\x1b]7501;idle\x07");
         assert_eq!(parser.status, Status::Idle);
     }
+
+    #[test]
+    fn unknown_and_oversized_osc_do_not_panic_or_corrupt() {
+        let mut parser = Parser::default();
+        parser.feed(b"\x1b]7501;working\x07");
+        assert_eq!(parser.status, Status::Working);
+        parser.feed(b"\x1b]7501;status=nonsense\x07");
+        assert_eq!(parser.status, Status::Unknown);
+        let mut oversized = Vec::from(b"\x1b]7501;".as_slice());
+        oversized.extend(std::iter::repeat_n(b'a', 2048));
+        oversized.push(7);
+        parser.feed(&oversized);
+        // Oversized payload is discarded cleanly, leaving prior state untouched.
+        assert_eq!(parser.status, Status::Unknown);
+    }
 }

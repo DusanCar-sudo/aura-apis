@@ -27,4 +27,4 @@ rand = "0.8"
 tokio = { version = "1", features = ["rt", "net", "time"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-wgpu = { version = "22.1", default-features = false, features = ["dx12"] }
+wgpu = { version = "31.0", default-features = false, features = ["dx12"] }
